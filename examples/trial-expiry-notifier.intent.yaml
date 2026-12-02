@@ -1,0 +1,74 @@
+version: "0.1"
+id: "trial-expiry-notifier"
+intent:
+  raw: "Notify active users when their trial is almost over."
+  schema_context: |-
+    CREATE TABLE users (
+      id UUID PRIMARY KEY,
+      status TEXT,
+      last_login_at TIMESTAMP,
+      trial_ends_at TIMESTAMP
+    );
+bindings:
+  - id: "bind-1"
+    phrase: "Notify"
+    start: 0
+    end: 6
+    type: "action"
+    schema_ref: "email.send_template"
+    definition: "template='trial_ending_v2', dedupe_key=user_id+':trial_48h'"
+  - id: "bind-2"
+    phrase: "active users"
+    start: 7
+    end: 19
+    type: "query_filter"
+    schema_ref: "db.users.last_login_at"
+    definition: "last_login_at >= NOW() - INTERVAL '7 days' AND status = 'trial'"
+  - id: "bind-3"
+    phrase: "almost over"
+    start: 40
+    end: 51
+    type: "threshold"
+    schema_ref: "db.users.trial_ends_at"
+    definition: "trial_ends_at BETWEEN NOW() AND NOW() + INTERVAL '48 hours'"
+assertions:
+  - id: "edge-01"
+    scenario: "User already upgraded to a paid plan"
+    binding_id: "bind-2"
+    input:
+      status: "active_paid"
+      last_login_at: "-2h"
+      trial_ends_at: "+24h"
+    expected:
+      action: "skip"
+      reason: "already_paid"
+invariants:
+  - id: "inv-01"
+    rule: "batch_size <= 500"
+    on_violation: "halt_and_alert"
+  - id: "inv-02"
+    rule: "tool != 'db.drop_table'"
+    on_violation: "block_call"
+  - id: "inv-03"
+    rule: "amount_cents <= 25000"
+    on_violation: "require_approval"
+layout:
+  nodes:
+    - id: "intent-root"
+      x: 30
+      y: 140
+    - id: "bind-1"
+      x: 250
+      y: 40
+    - id: "bind-2"
+      x: 250
+      y: 130
+    - id: "bind-3"
+      x: 250
+      y: 220
+    - id: "edge-01"
+      x: 470
+      y: 40
+    - id: "inv-01"
+      x: 250
+      y: 320

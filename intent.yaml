@@ -1,0 +1,176 @@
+version: '0.1'
+id: railspec-core
+intent:
+  raw: >-
+    Evaluate agent tool calls safely against intent.yaml invariants, keep the shared IR clean across
+    all phases, and fail fast when the spec drifts from the codebase.
+  schema_context: >-
+    // src/ir/schema.ts
+
+    export const IntentGraphSchema: z.ZodType<IntentGraph>;
+
+    export interface IntentGraph {
+      version: "0.1";
+      id: string; // SAFE_ID_REGEX
+      intent: { raw: string; schema_context?: string };
+      bindings: Array<{ id: string; phrase: string; start: number; end: number; type: "query_filter" | "threshold" | "action" | "entity" | "custom"; schema_ref?: string; definition: string }>;
+      assertions: Array<{ id: string; scenario: string; binding_id?: string; input: Record<string, unknown>; expected: Record<string, unknown> }>;
+      invariants: Array<{ id: string; rule: string; on_violation: "halt_and_alert" | "block_call" | "require_approval"; required?: boolean; tools?: string[] }>;
+      layout?: { nodes: Array<{ id: string; x: number; y: number }> };
+    }
+
+
+    // src/runtime/guardrail.ts
+
+    export interface ToolCall { tool: string; payload: Record<string, unknown>; }
+
+    export interface GuardrailDecision { allowed: boolean; action: "allow" | "halt_and_alert" |
+    "block_call" | "require_approval"; violatedInvariant?: Invariant; reason: string; }
+
+    export class GuardrailEngine { evaluate(call: ToolCall): GuardrailDecision; }
+
+
+    // src/engine/drift.ts
+
+    export interface DriftFinding { id: string; severity: "error" | "warning"; category: string;
+    nodeId?: string; message: string; suggestion: string; fixable?: boolean; }
+
+    export interface DriftReport { clean: boolean; errorCount: number; warningCount: number;
+    findings: DriftFinding[]; }
+
+    export function detectGraphDrift(graph: IntentGraph): DriftReport;
+bindings:
+  - id: bind-1
+    phrase: safely
+    start: 26
+    end: 32
+    type: action
+    schema_ref: src/runtime/guardrail.ts#GuardrailEngine.evaluate
+    definition: >-
+      Deterministic pure-TS evaluation (no eval); fail closed on malformed rules,
+      prototype-pollution keys, or missing required fields
+  - id: bind-2
+    phrase: keep the shared IR clean
+    start: 65
+    end: 89
+    type: custom
+    schema_ref: src/ir/schema.ts#IntentGraphSchema
+    definition: >-
+      Zod v4 IntentGraphSchema (IR v0.1) validation + strict phase decoupling (Phase 1 never imports
+      Phase 4 UI; Phase 3 runtime never imports Phase 1 editor)
+  - id: bind-3
+    phrase: fail fast
+    start: 113
+    end: 122
+    type: action
+    schema_ref: src/engine/drift.ts#detectGraphDrift
+    definition: >-
+      Exit non-zero in CLI/CI and report errors on stale offsets, invalid invariant syntax, or
+      missing compiled tests
+assertions:
+  - id: edge-01
+    scenario: Payload tries to spoof the tool name to bypass a guardrail
+    binding_id: bind-1
+    input:
+      invariant: tool != 'db.drop_table'
+      payload:
+        tool: db.read
+      tool: db.drop_table
+    expected:
+      action: block_call
+      allowed: false
+  - id: edge-02
+    scenario: Numeric guardrail receives a non-numeric string value
+    binding_id: bind-1
+    input:
+      invariant: batch_size <= 500
+      payload:
+        batch_size: 500px
+      tool: email.send
+    expected:
+      action: halt_and_alert
+      allowed: false
+  - id: edge-03
+    scenario: Unparseable invariant rule at runtime
+    binding_id: bind-1
+    input:
+      invariant: batch_size ~= 500
+      payload:
+        batch_size: 10
+      tool: email.send
+    expected:
+      action: block_call
+      allowed: false
+      reason: invalid_invariant
+  - id: edge-04
+    scenario: Stale binding offsets after editing intent.raw
+    binding_id: bind-3
+    input:
+      actual_start: 34
+      fix_flag: false
+      phrase: safely
+      recorded_start: 26
+    expected:
+      drifted: true
+      exit_code: 1
+      fixable: true
+  - id: edge-05
+    scenario: Phase 3 runtime tries to import a Phase 4 React UI module
+    binding_id: bind-2
+    input:
+      imported_from: src/components/SpatialCanvas.tsx
+      importing_file: src/runtime/guardrail.ts
+    expected:
+      allowed: false
+      reason: phase_coupling_violation
+  - id: edge-06
+    scenario: Unsafe spec ID with path traversal characters in intent.yaml
+    binding_id: bind-2
+    input:
+      id: ../etc/passwd
+      version: '0.1'
+    expected:
+      action: reject_validation
+      valid: false
+  - id: edge-07
+    scenario: Locked assertions exist in intent.yaml but compiled test file is missing
+    binding_id: bind-3
+    input:
+      assertions_in_yaml: 4
+      compiled_test_file_exists: false
+      mode: ci
+    expected:
+      drifted: true
+      exit_code: 1
+      missing_tests: 4
+invariants:
+  - id: inv-01
+    rule: command !contains 'rm -rf'
+    on_violation: block_call
+  - id: inv-02
+    rule: command !contains 'git push --force'
+    on_violation: require_approval
+  - id: inv-03
+    rule: path !endsWith '.env'
+    on_violation: require_approval
+    tools:
+      - file_write
+  - id: inv-04
+    rule: command !contains 'npm publish'
+    on_violation: require_approval
+  - id: inv-05
+    rule: command !contains 'git reset --hard'
+    on_violation: require_approval
+  - id: inv-06
+    rule: content !contains 'eval('
+    on_violation: require_approval
+    tools:
+      - file_write
+  - id: inv-07
+    rule: path !contains 'LICENSE'
+    on_violation: require_approval
+    tools:
+      - file_write
+  - id: inv-08
+    rule: command !contains '| sh'
+    on_violation: block_call

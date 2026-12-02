@@ -1,0 +1,16 @@
+{
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": ".*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"/path/to/railspec/dist-mcp/intent-cli.mjs\" hook --format claude",
+            "timeout": 10
+          }
+        ]
+      }
+    ]
+  }
+}

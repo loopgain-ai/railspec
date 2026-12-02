@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "railspec": {
+      "command": "node",
+      "args": ["/path/to/railspec/dist-mcp/guardrail-server.mjs"]
+    }
+  }
+}

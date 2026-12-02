@@ -1,0 +1,11 @@
+{
+  "name": "railspec",
+  "displayName": "RailSpec",
+  "description": "Turn vague English into typed bindings, verified edge-case tests, deterministic PreToolUse guardrails, contract drift checks, and an embedded Spatial Canvas backed by intent.yaml.",
+  "logo": "assets/logo.svg",
+  "suggestedPrompts": [
+    "Open RailSpec Studio and lint ambiguities in my current spec",
+    "Probe my intent.yaml for edge cases and compile Vitest tests",
+    "Run a RailSpec drift check and add hard runtime guardrails"
+  ]
+}

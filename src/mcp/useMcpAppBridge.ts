@@ -1,0 +1,778 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  App,
+  applyDocumentTheme,
+  applyHostStyleVariables,
+} from "@modelcontextprotocol/ext-apps";
+import {
+  type AmbiguityIssue,
+  AmbiguityIssueSchema,
+  type FinalAuditResult,
+  FinalAuditResultSchema,
+  type IntentGraph,
+  IntentGraphSchema,
+  type SuggestedInvariant,
+  SuggestedInvariantSchema,
+  type WorkspaceSpecEntry,
+  WorkspaceSpecEntrySchema,
+} from "../ir/schema";
+import {
+  type CounterexampleCase,
+  CounterexampleCaseSchema,
+} from "../engine/counterexamples";
+import { type DriftFinding, type DriftReport } from "../engine/drift";
+
+export type StudioPhase = "p1" | "p2" | "p3" | "p4" | "p5";
+
+export type HydrationSource = "tool_result" | "poll" | "switch";
+
+export interface McpToolHydration {
+  graph: IntentGraph;
+  specPath: string | null;
+  workspaceRoot?: string | null;
+  initialized?: boolean;
+  source?: HydrationSource;
+  phase?: StudioPhase;
+  issues?: AmbiguityIssue[];
+  counterexamples?: CounterexampleCase[];
+  suggestedInvariants?: SuggestedInvariant[];
+  finalAudit?: FinalAuditResult | null;
+  availableSpecs?: WorkspaceSpecEntry[];
+}
+
+export interface McpAppBridge {
+  isEmbedded: boolean;
+  isConnected: boolean;
+  initialized: boolean;
+  workspaceRoot: string | null;
+  specPath: string | null;
+  availableSpecs: WorkspaceSpecEntry[];
+  canCallServerTools: boolean;
+  canSendMessage: boolean;
+  canUpdateContext: boolean;
+  saveGraphToServer: (graph: IntentGraph) => Promise<boolean>;
+  refreshFromServer: (force?: boolean) => Promise<boolean>;
+  switchSpec: (targetSpecPath: string) => Promise<boolean>;
+  syncCurrentRepo: () => Promise<boolean>;
+  sendSpecToChat: (markdownSpec: string, specId: string) => Promise<boolean>;
+  attachSpecToContext: (yamlText: string, specId: string) => Promise<boolean>;
+  requestNewFeatureSpec: (featureBrief?: string) => Promise<boolean>;
+  requestRepoSpec: (hasExistingRepoSpec: boolean) => Promise<boolean>;
+  requestHostLint: (graph: IntentGraph) => Promise<boolean>;
+  requestHostCounterexamples: (graph: IntentGraph) => Promise<boolean>;
+  requestHostGuardrails: (graph: IntentGraph) => Promise<boolean>;
+  requestHostDriftAudit: (
+    graph: IntentGraph,
+    report: DriftReport
+  ) => Promise<boolean>;
+  askAgentAboutIssue: (
+    graph: IntentGraph,
+    issue: AmbiguityIssue,
+    question?: string
+  ) => Promise<boolean>;
+  askAgentAboutCounterexample: (
+    graph: IntentGraph,
+    item: CounterexampleCase,
+    question?: string
+  ) => Promise<boolean>;
+  askAgentAboutGuardrail: (
+    graph: IntentGraph,
+    item: SuggestedInvariant,
+    question?: string
+  ) => Promise<boolean>;
+  askAgentToResolveDrift: (
+    graph: IntentGraph,
+    finding: DriftFinding,
+    note?: string
+  ) => Promise<boolean>;
+}
+
+function detectEmbeddedHost(): boolean {
+  if (typeof window === "undefined") return false;
+  try {
+    return window.parent !== window;
+  } catch {
+    return true;
+  }
+}
+
+function parseStudioPayload(
+  sc:
+    | {
+        initialized?: boolean;
+        workspaceRoot?: string | null;
+        graph?: unknown;
+        yaml?: string;
+        specPath?: string | null;
+        phase?: string;
+        issues?: unknown[];
+        counterexamples?: unknown[];
+        suggestedInvariants?: unknown[];
+        finalAudit?: unknown;
+        availableSpecs?: unknown[];
+        stateVersion?: number;
+      }
+    | undefined,
+  fallbackSpecPath: string | null = null
+): { hydration: McpToolHydration; signature: string } | null {
+  if (!sc?.graph) return null;
+  const parsed = IntentGraphSchema.safeParse(sc.graph);
+  if (!parsed.success) return null;
+
+  const nextSpecPath =
+    sc.specPath === null
+      ? null
+      : typeof sc.specPath === "string"
+        ? sc.specPath
+        : fallbackSpecPath;
+  const nextWorkspaceRoot =
+    typeof sc.workspaceRoot === "string" ? sc.workspaceRoot : null;
+  const nextInitialized =
+    typeof sc.initialized === "boolean"
+      ? sc.initialized
+      : Boolean(nextSpecPath);
+  const validPhase =
+    sc.phase === "p1" ||
+    sc.phase === "p2" ||
+    sc.phase === "p3" ||
+    sc.phase === "p4" ||
+    sc.phase === "p5"
+      ? sc.phase
+      : undefined;
+
+  let parsedIssues: AmbiguityIssue[] | undefined;
+  if (Array.isArray(sc.issues)) {
+    const rawText = parsed.data.intent.raw;
+    parsedIssues = [];
+    for (const item of sc.issues) {
+      const check = AmbiguityIssueSchema.safeParse(item);
+      if (!check.success) continue;
+      const start =
+        typeof (item as { start?: unknown }).start === "number"
+          ? (item as { start: number }).start
+          : rawText.indexOf(check.data.phrase);
+      if (start < 0) continue;
+      const end =
+        typeof (item as { end?: unknown }).end === "number"
+          ? (item as { end: number }).end
+          : start + check.data.phrase.length;
+      parsedIssues.push({ ...check.data, start, end });
+    }
+  }
+
+  let parsedCounterexamples: CounterexampleCase[] | undefined;
+  if (Array.isArray(sc.counterexamples)) {
+    parsedCounterexamples = [];
+    for (const item of sc.counterexamples) {
+      const check = CounterexampleCaseSchema.safeParse(item);
+      if (check.success) parsedCounterexamples.push(check.data);
+    }
+  }
+
+  let parsedSuggestedInvariants: SuggestedInvariant[] | undefined;
+  if (Array.isArray(sc.suggestedInvariants)) {
+    parsedSuggestedInvariants = [];
+    for (const item of sc.suggestedInvariants) {
+      const check = SuggestedInvariantSchema.safeParse(item);
+      if (check.success) parsedSuggestedInvariants.push(check.data);
+    }
+  }
+
+  let parsedFinalAudit: FinalAuditResult | null | undefined;
+  if (sc.finalAudit === null) {
+    parsedFinalAudit = null;
+  } else if (sc.finalAudit && typeof sc.finalAudit === "object") {
+    const check = FinalAuditResultSchema.safeParse(sc.finalAudit);
+    if (check.success) parsedFinalAudit = check.data;
+  }
+
+  let parsedAvailableSpecs: WorkspaceSpecEntry[] | undefined;
+  if (Array.isArray(sc.availableSpecs)) {
+    parsedAvailableSpecs = [];
+    for (const item of sc.availableSpecs) {
+      const check = WorkspaceSpecEntrySchema.safeParse(item);
+      if (check.success) parsedAvailableSpecs.push(check.data);
+    }
+  }
+
+  const signature = JSON.stringify({
+    initialized: nextInitialized,
+    workspaceRoot: nextWorkspaceRoot,
+    specPath: nextSpecPath,
+    yaml: sc.yaml ?? null,
+    stateVersion: sc.stateVersion ?? null,
+    issues: parsedIssues ?? [],
+    counterexamples: parsedCounterexamples ?? [],
+    suggestedInvariants: parsedSuggestedInvariants ?? [],
+    finalAudit: parsedFinalAudit ?? null,
+    availableSpecs: parsedAvailableSpecs ?? [],
+  });
+
+  return {
+    hydration: {
+      graph: parsed.data,
+      specPath: nextSpecPath,
+      workspaceRoot: nextWorkspaceRoot,
+      initialized: nextInitialized,
+      phase: validPhase,
+      issues: parsedIssues,
+      counterexamples: parsedCounterexamples,
+      suggestedInvariants: parsedSuggestedInvariants,
+      finalAudit: parsedFinalAudit,
+      availableSpecs: parsedAvailableSpecs,
+    },
+    signature,
+  };
+}
+
+export function useMcpAppBridge(
+  onHydrate: (payload: McpToolHydration) => void
+): McpAppBridge {
+  const isEmbedded = detectEmbeddedHost();
+  const appRef = useRef<App | null>(null);
+  const onHydrateRef = useRef(onHydrate);
+  const lastSigRef = useRef<string | null>(null);
+  const lastYamlRef = useRef<string | null>(null);
+  const specPathRef = useRef<string | null>(null);
+  const pinnedSpecPathRef = useRef<string | null>(null);
+  const hydrationSeqRef = useRef(0);
+  const refreshingRef = useRef(false);
+  const savingRef = useRef(false);
+  onHydrateRef.current = onHydrate;
+
+  const [isConnected, setIsConnected] = useState(false);
+  const [initialized, setInitialized] = useState(true);
+  const [workspaceRoot, setWorkspaceRoot] = useState<string | null>(null);
+  const [specPath, setSpecPath] = useState<string | null>(null);
+  const [availableSpecs, setAvailableSpecs] = useState<WorkspaceSpecEntry[]>(
+    []
+  );
+  const [canCallServerTools, setCanCallServerTools] = useState(false);
+  const [canSendMessage, setCanSendMessage] = useState(false);
+  const [canUpdateContext, setCanUpdateContext] = useState(false);
+
+  useEffect(() => {
+    if (!isEmbedded) return;
+
+    let cancelled = false;
+    const app = new App(
+      { name: "RailSpec", version: "0.1.0" },
+      {},
+      { autoResize: true }
+    );
+    appRef.current = app;
+
+    app.ontoolinput = (params) => {
+      if (cancelled) return;
+      const args = (params?.arguments ?? {}) as { specPath?: unknown };
+      if (typeof args.specPath === "string" && args.specPath.trim()) {
+        pinnedSpecPathRef.current = args.specPath.trim();
+      } else {
+        // Entrypoint launch `{}`: stay unpinned so Studio follows the active project repo automatically
+        pinnedSpecPathRef.current = null;
+      }
+    };
+
+    app.ontoolresult = (result) => {
+      if (cancelled) return;
+      const sc = result.structuredContent as
+        | {
+            initialized?: boolean;
+            workspaceRoot?: string | null;
+            graph?: unknown;
+            yaml?: string;
+            specPath?: string | null;
+            phase?: string;
+            issues?: unknown[];
+            counterexamples?: unknown[];
+            suggestedInvariants?: unknown[];
+            finalAudit?: unknown;
+            availableSpecs?: unknown[];
+            stateVersion?: number;
+          }
+        | undefined;
+      const parsedPayload = parseStudioPayload(sc);
+      if (!parsedPayload) return;
+      hydrationSeqRef.current += 1;
+      if (typeof sc?.yaml === "string") {
+        lastYamlRef.current = sc.yaml;
+      }
+      lastSigRef.current = parsedPayload.signature;
+      specPathRef.current = parsedPayload.hydration.specPath;
+      setSpecPath(parsedPayload.hydration.specPath);
+      setWorkspaceRoot(parsedPayload.hydration.workspaceRoot ?? null);
+      setInitialized(parsedPayload.hydration.initialized ?? true);
+      if (parsedPayload.hydration.availableSpecs) {
+        setAvailableSpecs(parsedPayload.hydration.availableSpecs);
+      }
+      onHydrateRef.current({
+        ...parsedPayload.hydration,
+        source: "tool_result",
+      });
+    };
+
+    app.onhostcontextchanged = (ctx) => {
+      if (ctx.theme) applyDocumentTheme(ctx.theme);
+      if (ctx.styles?.variables) applyHostStyleVariables(ctx.styles.variables);
+    };
+
+    (async () => {
+      try {
+        await app.connect();
+        if (cancelled) return;
+
+        const ctx = app.getHostContext();
+        if (ctx?.theme) applyDocumentTheme(ctx.theme);
+        if (ctx?.styles?.variables) {
+          applyHostStyleVariables(ctx.styles.variables);
+        }
+
+        const caps = app.getHostCapabilities();
+        setCanCallServerTools(Boolean(caps?.serverTools));
+        setCanSendMessage(Boolean(caps?.message));
+        setCanUpdateContext(Boolean(caps?.updateModelContext));
+        setIsConnected(true);
+      } catch {
+        // Standalone iframe without MCP host bridge — fall back cleanly
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+      appRef.current = null;
+    };
+  }, [isEmbedded]);
+
+  const sendUserText = useCallback(
+    async (text: string): Promise<boolean> => {
+      const app = appRef.current;
+      if (!app || !isConnected || !canSendMessage) return false;
+      try {
+        const res = await app.sendMessage({
+          role: "user",
+          content: [{ type: "text", text }],
+        });
+        return !res.isError;
+      } catch {
+        return false;
+      }
+    },
+    [isConnected, canSendMessage]
+  );
+
+  const saveGraphToServer = useCallback(
+    async (graph: IntentGraph): Promise<boolean> => {
+      const app = appRef.current;
+      if (!app || !isConnected || !canCallServerTools) return false;
+      savingRef.current = true;
+      hydrationSeqRef.current += 1;
+      const targetSpecPath = specPathRef.current;
+      try {
+        const res = await app.callServerTool({
+          name: "intent_write",
+          arguments: {
+            graph,
+            ...(targetSpecPath ? { specPath: targetSpecPath } : {}),
+          },
+        });
+        const sc = res.structuredContent as
+          | {
+              graph?: unknown;
+              yaml?: string;
+              specPath?: string | null;
+              issues?: unknown[];
+              counterexamples?: unknown[];
+              suggestedInvariants?: unknown[];
+              finalAudit?: unknown;
+              availableSpecs?: unknown[];
+              stateVersion?: number;
+            }
+          | undefined;
+        const parsedPayload = parseStudioPayload(sc, targetSpecPath);
+        if (parsedPayload) {
+          hydrationSeqRef.current += 1;
+          lastSigRef.current = parsedPayload.signature;
+          if (parsedPayload.hydration.specPath !== specPathRef.current) {
+            specPathRef.current = parsedPayload.hydration.specPath;
+            setSpecPath(parsedPayload.hydration.specPath);
+          }
+          if (parsedPayload.hydration.availableSpecs) {
+            setAvailableSpecs(parsedPayload.hydration.availableSpecs);
+          }
+        }
+        if (typeof sc?.yaml === "string") {
+          lastYamlRef.current = sc.yaml;
+        }
+        return !res.isError;
+      } catch {
+        return false;
+      } finally {
+        savingRef.current = false;
+      }
+    },
+    [isConnected, canCallServerTools]
+  );
+
+  const refreshFromServer = useCallback(
+    async (force = false, targetSpecPath?: string): Promise<boolean> => {
+      const app = appRef.current;
+      if (
+        !app ||
+        !isConnected ||
+        !canCallServerTools ||
+        refreshingRef.current ||
+        (!force && savingRef.current)
+      ) {
+        return false;
+      }
+      refreshingRef.current = true;
+      const startSeq = hydrationSeqRef.current;
+      try {
+        if (targetSpecPath) {
+          pinnedSpecPathRef.current = targetSpecPath;
+        }
+        const requestedPath =
+          targetSpecPath ?? pinnedSpecPathRef.current ?? undefined;
+        const res = await app.callServerTool({
+          name: "intent_read",
+          arguments: requestedPath
+            ? {
+                specPath: requestedPath,
+                ...(targetSpecPath ? { activate: true } : {}),
+              }
+            : {},
+        });
+        if (res.isError) return false;
+        // Discard stale background poll if a newer ontoolresult or local save arrived while in flight
+        if (!force && hydrationSeqRef.current !== startSeq) {
+          return false;
+        }
+        const sc = res.structuredContent as
+          | {
+              initialized?: boolean;
+              workspaceRoot?: string | null;
+              graph?: unknown;
+              yaml?: string;
+              specPath?: string | null;
+              issues?: unknown[];
+              counterexamples?: unknown[];
+              suggestedInvariants?: unknown[];
+              finalAudit?: unknown;
+              availableSpecs?: unknown[];
+              stateVersion?: number;
+            }
+          | undefined;
+        const parsedPayload = parseStudioPayload(sc, requestedPath ?? null);
+        if (!parsedPayload) return false;
+        if (!force && lastSigRef.current === parsedPayload.signature) {
+          return false;
+        }
+        if (typeof sc?.yaml === "string") {
+          lastYamlRef.current = sc.yaml;
+        }
+        lastSigRef.current = parsedPayload.signature;
+        const nextSpecPath = parsedPayload.hydration.specPath;
+        if (nextSpecPath !== specPathRef.current) {
+          specPathRef.current = nextSpecPath;
+          setSpecPath(nextSpecPath);
+        }
+        setWorkspaceRoot(parsedPayload.hydration.workspaceRoot ?? null);
+        setInitialized(parsedPayload.hydration.initialized ?? true);
+        if (parsedPayload.hydration.availableSpecs) {
+          setAvailableSpecs(parsedPayload.hydration.availableSpecs);
+        }
+        onHydrateRef.current({
+          ...parsedPayload.hydration,
+          source: targetSpecPath ? "switch" : "poll",
+          phase: targetSpecPath ? "p1" : undefined,
+        });
+        return true;
+      } catch {
+        return false;
+      } finally {
+        refreshingRef.current = false;
+      }
+    },
+    [isConnected, canCallServerTools]
+  );
+
+  const switchSpec = useCallback(
+    (targetSpecPath: string) => refreshFromServer(true, targetSpecPath),
+    [refreshFromServer]
+  );
+
+  const syncCurrentRepo = useCallback(
+    () =>
+      sendUserText(
+        `Open RailSpec Studio for THIS conversation's workspace repo: check if \`intent.yaml\` exists in the current workspace root and call \`intent_open_studio(specPath: "<current-workspace>/intent.yaml", phase: "p1")\` (or let me know if I should initialize one first).`
+      ),
+    [sendUserText]
+  );
+
+  useEffect(() => {
+    if (!isEmbedded || !isConnected || !canCallServerTools) return;
+    const handleFocus = () => {
+      void refreshFromServer(false);
+    };
+    const handleVisibility = () => {
+      if (document.visibilityState === "visible") {
+        void refreshFromServer(false);
+      }
+    };
+    window.addEventListener("focus", handleFocus);
+    document.addEventListener("visibilitychange", handleVisibility);
+
+    // Gentle live-sync poll while Studio is visible alongside chat (skips when user is typing in an input)
+    const interval = window.setInterval(() => {
+      if (document.visibilityState !== "visible") return;
+      const activeTag = document.activeElement?.tagName;
+      if (activeTag === "INPUT" || activeTag === "TEXTAREA") return;
+      void refreshFromServer(false);
+    }, 2500);
+
+    return () => {
+      window.removeEventListener("focus", handleFocus);
+      document.removeEventListener("visibilitychange", handleVisibility);
+      window.clearInterval(interval);
+    };
+  }, [isEmbedded, isConnected, canCallServerTools, refreshFromServer]);
+
+  const sendSpecToChat = useCallback(
+    (markdownSpec: string, specId: string) =>
+      sendUserText(
+        `Implement and verify this locked RailSpec (\`${specId}\`):\n\n${markdownSpec}`
+      ),
+    [sendUserText]
+  );
+
+  const attachSpecToContext = useCallback(
+    async (yamlText: string, specId: string): Promise<boolean> => {
+      const app = appRef.current;
+      if (!app || !isConnected || !canUpdateContext) return false;
+      try {
+        await app.updateModelContext({
+          content: [
+            {
+              type: "text",
+              text: `# Active RailSpec IR (${specId})\n\`\`\`yaml\n${yamlText}\n\`\`\``,
+            },
+          ],
+        });
+        return true;
+      } catch {
+        return false;
+      }
+    },
+    [isConnected, canUpdateContext]
+  );
+
+  const requestHostLint = useCallback(
+    (graph: IntentGraph) => {
+      const pathArg = specPathRef.current
+        ? `specPath: ${JSON.stringify(specPathRef.current)}, `
+        : "";
+      return sendUserText(
+        `Run RailSpec Phase 1 (Typed NL) on spec \`${graph.id}\`${specPathRef.current ? ` (\`${specPathRef.current}\`)` : ""}:\n\n> ${graph.intent.raw}\n\nInspect workspace schemas, identify ambiguous phrases with 2–3 plain-English suggestions each, and push them directly into the side pane via \`intent_open_studio(${pathArg}phase: "p1", issues: [...])\` so I can click and bind them visually.`
+      );
+    },
+    [sendUserText]
+  );
+
+  const requestHostCounterexamples = useCallback(
+    (graph: IntentGraph) => {
+      const pathArg = specPathRef.current
+        ? `specPath: ${JSON.stringify(specPathRef.current)}, `
+        : "";
+      return sendUserText(
+        `Run RailSpec Phase 2 (Edge-Case Counterexamples) on spec \`${graph.id}\`${specPathRef.current ? ` (\`${specPathRef.current}\`)` : ""} (${graph.bindings.length} bindings). Generate 3–5 concrete edge-case scenarios covering each binding (set \`binding_id\` to the binding's id like \`bind-1\`, \`bind-2\`, etc., and mark the safest/best option with \`recommended: true\` and a brief \`rationale\`) and push them directly into the side pane via \`intent_open_studio(${pathArg}phase: "p2", counterexamples: [...])\` so I can pick each outcome visually.`
+      );
+    },
+    [sendUserText]
+  );
+
+  const requestNewFeatureSpec = useCallback(
+    (featureBrief?: string) => {
+      const brief = featureBrief?.trim();
+      return sendUserText(
+        brief
+          ? `Create a new per-feature RailSpec under \`specs/<feature>.intent.yaml\` for: ${brief}\n\nInspect existing workspace schemas, seed the feature spec via \`intent_write\`, identify ambiguous phrases with 2–3 plain-English suggestions each, and open it in the side pane via \`intent_open_studio(phase: "p1", specPath: ..., issues: [...])\`.`
+          : `I want to create a new per-feature RailSpec under \`specs/<feature>.intent.yaml\`. Ask me what feature I'm building (or suggest one), then inspect workspace schemas, seed the spec via \`intent_write\`, and open it in the side pane via \`intent_open_studio(phase: "p1", specPath: ..., issues: [...])\`.`
+      );
+    },
+    [sendUserText]
+  );
+
+  const requestRepoSpec = useCallback(
+    (hasExistingRepoSpec: boolean) =>
+      sendUserText(
+        hasExistingRepoSpec
+          ? `Inspect this repository's schemas, architecture, and docs, refresh the repo-level \`intent.yaml\` if needed, and open it in the side pane via \`intent_open_studio(phase: "p1", specPath: ..., issues: [...])\`.`
+          : `Create a repo-level \`intent.yaml\` at the repository root covering core domain contracts and baseline safety guardrails. Inspect real workspace schemas, write \`intent.yaml\` via \`intent_write\`, and open it in the side pane via \`intent_open_studio(phase: "p1", specPath: ..., issues: [...])\`.`
+      ),
+    [sendUserText]
+  );
+
+  const requestHostDriftAudit = useCallback(
+    (graph: IntentGraph, report: DriftReport) => {
+      const pathArg = specPathRef.current
+        ? `specPath: ${JSON.stringify(specPathRef.current)}, `
+        : "";
+      const summary =
+        report.findings.length > 0
+          ? report.findings
+              .map((f) => `- [${f.severity.toUpperCase()}] (${f.category}) ${f.message}`)
+              .join("\n")
+          : "- No Tier 1 structural drift detected.";
+      return sendUserText(
+        `Run a RailSpec Final Verification & Drift Audit (Tier 1 + Tier 2) on \`${graph.id}\`${specPathRef.current ? ` (\`${specPathRef.current}\`)` : ""}.\n\nTier 1 findings:\n${summary}\n\nPlease verify all four gates:\n1. Compare \`intent.yaml\` bindings, assertions, and docs against live workspace source code.\n2. Check runtime \`invariants[]\` against actual tool/hook payload keys (no silent bypasses or read-tool false positives).\n3. Confirm \`intent.yaml\` validation, drift checks, and locked assertions are enforced by automated tests.\n4. Run the project's test suite and report any failures or gaps.\n\nWhen finished, push the structured summary into Phase 5 via \`intent_open_studio(${pathArg}phase: "p5", finalAudit: { status, timestamp, summary, testsPassed, testsFailed, reportPath, gates: [...] })\` so the audit result is visible in Studio.`
+      );
+    },
+    [sendUserText]
+  );
+
+  const askAgentAboutIssue = useCallback(
+    (graph: IntentGraph, issue: AmbiguityIssue, question?: string) => {
+      const optionsText = issue.suggestions
+        .map(
+          (s, i) =>
+            `${i + 1}. **${s.label}** (\`${s.type}\`${s.schema_ref ? ` · \`${s.schema_ref}\`` : ""}): ${s.definition}`
+        )
+        .join("\n");
+      const userPrompt =
+        question?.trim() ||
+        `Explain what these options mean for "${issue.phrase}" in plain English and how each one affects my codebase.`;
+      return sendUserText(
+        `[RailSpec Studio · Phase 1 · \`${graph.id}\`]\n` +
+          `Currently resolving phrase: **"${issue.phrase}"**\n` +
+          `Spec: > ${graph.intent.raw}\n` +
+          `Why it's flagged: ${issue.reason}\n` +
+          `Options shown:\n${optionsText}\n\n` +
+          `Question: ${userPrompt}`
+      );
+    },
+    [sendUserText]
+  );
+
+  const askAgentAboutCounterexample = useCallback(
+    (graph: IntentGraph, item: CounterexampleCase, question?: string) => {
+      const optionsText = item.options
+        .map(
+          (o, i) =>
+            `${i + 1}. **${o.label}** -> \`${JSON.stringify(o.expected)}\``
+        )
+        .join("\n");
+      const userPrompt =
+        question?.trim() ||
+        `Explain this edge case (${item.id}) in plain English and help me choose the right option for my codebase.`;
+      return sendUserText(
+        `[RailSpec Studio · Phase 2 · \`${graph.id}\`]\n` +
+          `Currently reviewing edge case **${item.id}: ${item.scenario}**\n` +
+          `Question shown: ${item.question}\n` +
+          `Input: \`${JSON.stringify(item.input)}\`\n` +
+          `Options shown:\n${optionsText}\n\n` +
+          `Question: ${userPrompt}`
+      );
+    },
+    [sendUserText]
+  );
+
+  const requestHostGuardrails = useCallback(
+    (graph: IntentGraph) => {
+      const pathArg = specPathRef.current
+        ? `specPath: ${JSON.stringify(specPathRef.current)}, `
+        : "";
+      return sendUserText(
+        `Run RailSpec Phase 3 (Runtime Guardrails) on spec \`${graph.id}\`${specPathRef.current ? ` (\`${specPathRef.current}\`)` : ""} (${graph.bindings.length} bindings, ${graph.assertions.length} assertions). Suggest 3–5 concrete, high-value deterministic invariants tailored to this codebase (with plain-English \`label\`, \`rule\`, \`on_violation\`, optional canonical \`tools\` scope like \`["file_write"]\` or \`["shell"]\` so rules work portably across Antigravity, Claude Code, Codex, and Cursor without blocking reads, \`rationale\`, \`recommended: true\`, and sample \`test_tool\`/\`test_payload\`) and push them directly into the side pane via \`intent_open_studio(${pathArg}phase: "p3", suggestedInvariants: [...])\` so I can click to add and test them visually.`
+      );
+    },
+    [sendUserText]
+  );
+
+  const askAgentAboutGuardrail = useCallback(
+    (graph: IntentGraph, item: SuggestedInvariant, question?: string) => {
+      const userPrompt =
+        question?.trim() ||
+        `Explain what this guardrail ("${item.label}") protects against in plain English and whether I should enable it.`;
+      return sendUserText(
+        `[RailSpec Studio · Phase 3 · \`${graph.id}\`]\n` +
+          `Currently reviewing suggested guardrail: **${item.label}**\n` +
+          `Rule: \`${item.rule}\` (\`${item.on_violation}\`${item.required ? ", required: true" : ""})\n` +
+          (item.rationale ? `Rationale: ${item.rationale}\n` : "") +
+          `\nQuestion: ${userPrompt}`
+      );
+    },
+    [sendUserText]
+  );
+
+  const askAgentToResolveDrift = useCallback(
+    (graph: IntentGraph, finding: DriftFinding, note?: string) => {
+      const userPrompt =
+        note?.trim() ||
+        "Resolve this drift finding cleanly (updating intent.yaml or workspace code as appropriate) and refresh RailSpec Studio.";
+      return sendUserText(
+        `[RailSpec Studio · Phase 5 Drift · \`${graph.id}\`]\n` +
+          `Finding: **[${finding.severity.toUpperCase()}] (${finding.category}${finding.nodeId ? ` #${finding.nodeId}` : ""})** ${finding.message}\n` +
+          `Suggested fix: ${finding.suggestion}\n\n` +
+          `Instructions / question: ${userPrompt}`
+      );
+    },
+    [sendUserText]
+  );
+
+  return useMemo(
+    () => ({
+      isEmbedded,
+      isConnected,
+      initialized,
+      workspaceRoot,
+      specPath,
+      availableSpecs,
+      canCallServerTools,
+      canSendMessage,
+      canUpdateContext,
+      saveGraphToServer,
+      refreshFromServer,
+      switchSpec,
+      syncCurrentRepo,
+      sendSpecToChat,
+      attachSpecToContext,
+      requestNewFeatureSpec,
+      requestRepoSpec,
+      requestHostLint,
+      requestHostCounterexamples,
+      requestHostGuardrails,
+      requestHostDriftAudit,
+      askAgentAboutIssue,
+      askAgentAboutCounterexample,
+      askAgentAboutGuardrail,
+      askAgentToResolveDrift,
+    }),
+    [
+      isEmbedded,
+      isConnected,
+      initialized,
+      workspaceRoot,
+      specPath,
+      availableSpecs,
+      canCallServerTools,
+      canSendMessage,
+      canUpdateContext,
+      saveGraphToServer,
+      refreshFromServer,
+      switchSpec,
+      syncCurrentRepo,
+      sendSpecToChat,
+      attachSpecToContext,
+      requestNewFeatureSpec,
+      requestRepoSpec,
+      requestHostLint,
+      requestHostCounterexamples,
+      requestHostGuardrails,
+      requestHostDriftAudit,
+      askAgentAboutIssue,
+      askAgentAboutCounterexample,
+      askAgentAboutGuardrail,
+      askAgentToResolveDrift,
+    ]
+  );
+}

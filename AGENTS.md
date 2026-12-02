@@ -1,0 +1,26 @@
+# RailSpec (`intent.yaml` · IR v0.1)
+
+This repository uses **RailSpec** (Executable Intent Studio & deterministic MCP
+guardrails) to keep specifications unambiguous, edge-case tested,
+guardrail-enforced, and drift-verified across AI coding agents (Antigravity,
+Claude Code, OpenAI Codex, and Cursor).
+
+## Working with `intent.yaml`
+- **No external API key needed in coding agents:** When running inside
+  Antigravity, Claude Code, Codex, or Cursor, the host agent performs Phase 1
+  ambiguity linting, Phase 2 edge-case probing, and Tier 2 semantic drift checks
+  directly against workspace schemas and persists results via MCP tools.
+- **Read / edit / verify the IR** via the `railspec` MCP tools (`intent_read`,
+  `intent_write`, `intent_apply_binding`, `intent_lock_assertion`,
+  `intent_add_invariant`, `intent_compile`, `intent_check_drift`,
+  `intent_open_studio`, `guardrail_evaluate_tool_call`,
+  `guardrail_list_invariants`, `guardrail_reload_spec`,
+  `guardrail_get_audit_log`) or the `railspec` CLI (`npm run railspec --
+  validate|compile|drift|guard|hook`).
+- **Pre-flight & post-flight contract loop:** Follow the `railspec` skill: bind
+  ambiguous terms first, resolve 3–5 concrete edge cases into `assertions[]`,
+  compile runnable tests, enforce hard `invariants[]`, and run
+  `intent_check_drift` / `railspec drift` before finishing.
+- **Hard guardrails:** Never bypass `invariants[]` in `intent.yaml`. All tool
+  calls evaluated by `GuardrailEngine` or `PreToolUse` hooks (`railspec hook`)
+  must satisfy the declared boundaries.

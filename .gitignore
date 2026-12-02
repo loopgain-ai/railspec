@@ -1,0 +1,17 @@
+node_modules
+dist
+dist-mcp
+dist-mcp-app
+dist-ssr
+integrations/antigravity/bin
+.railspec/
+.agents/rules/pre-launch-checklist.md
+*.local
+.env
+.env.*
+!.env.example
+.dev.vars
+.dev.vars.*
+.wrangler
+.vercel
+.DS_Store

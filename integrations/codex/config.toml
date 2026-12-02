@@ -1,0 +1,8 @@
+# Paste into ~/.codex/config.toml (or .codex/config.toml inside your repo).
+# Run `npm run railspec -- setup codex` to print the exact absolute path on your machine.
+
+[mcp_servers.railspec]
+command = "node"
+args = ["/path/to/railspec/dist-mcp/guardrail-server.mjs"]
+# Optional: pin a specific spec file instead of auto-discovering ./intent.yaml
+# env = { RAILSPEC_SPEC_PATH = "./intent.yaml" }

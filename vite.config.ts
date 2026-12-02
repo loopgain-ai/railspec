@@ -1,0 +1,129 @@
+import type { IncomingMessage, ServerResponse } from "node:http";
+import { defineConfig, loadEnv, type Plugin } from "vite";
+import react from "@vitejs/plugin-react";
+import tailwindcss from "@tailwindcss/vite";
+import {
+  getLlmProxyStatus,
+  handleLlmProxyRequest,
+  type LlmProxyConfig,
+} from "./server/llm-proxy";
+
+const MAX_BODY_BYTES = 128 * 1024;
+
+class HttpBodyError extends Error {
+  constructor(
+    message: string,
+    public readonly statusCode: number
+  ) {
+    super(message);
+  }
+}
+
+function readJsonBody(req: IncomingMessage): Promise<unknown> {
+  return new Promise((resolve, reject) => {
+    const chunks: Buffer[] = [];
+    let totalBytes = 0;
+    let aborted = false;
+
+    req.on("data", (chunk: Buffer) => {
+      if (aborted) return;
+      totalBytes += chunk.length;
+      if (totalBytes > MAX_BODY_BYTES) {
+        aborted = true;
+        reject(new HttpBodyError("Request body too large", 413));
+        req.destroy();
+        return;
+      }
+      chunks.push(chunk);
+    });
+
+    req.on("end", () => {
+      if (aborted) return;
+      try {
+        const text = Buffer.concat(chunks).toString("utf8");
+        resolve(text ? JSON.parse(text) : {});
+      } catch {
+        reject(new HttpBodyError("Invalid JSON body", 400));
+      }
+    });
+
+    req.on("error", (err) => {
+      if (aborted) return;
+      aborted = true;
+      reject(err);
+    });
+  });
+}
+
+function sendJson(
+  res: ServerResponse,
+  status: number,
+  payload: Record<string, unknown>
+) {
+  res.statusCode = status;
+  res.setHeader("Content-Type", "application/json");
+  res.setHeader("X-Content-Type-Options", "nosniff");
+  res.setHeader("Cache-Control", "no-store");
+  res.end(JSON.stringify(payload));
+}
+
+function createLlmMiddleware(config: LlmProxyConfig) {
+  return async (
+    req: IncomingMessage,
+    res: ServerResponse,
+    next: () => void
+  ) => {
+    const urlPath = (req.url ?? "").split("?")[0];
+    if (urlPath === "/api/llm/status" && req.method === "GET") {
+      sendJson(res, 200, getLlmProxyStatus(config));
+      return;
+    }
+
+    if (urlPath !== "/api/llm") {
+      next();
+      return;
+    }
+
+    if (req.method !== "POST") {
+      sendJson(res, 405, { error: "Method not allowed" });
+      return;
+    }
+
+    try {
+      const body = await readJsonBody(req);
+      const result = await handleLlmProxyRequest(body, config);
+      sendJson(res, result.status, result.body);
+    } catch (err) {
+      const status = err instanceof HttpBodyError ? err.statusCode : 400;
+      sendJson(res, status, {
+        error: err instanceof Error ? err.message : "Invalid request",
+      });
+    }
+  };
+}
+
+function llmProxyPlugin(config: LlmProxyConfig): Plugin {
+  const middleware = createLlmMiddleware(config);
+  return {
+    name: "railspec-llm-proxy",
+    configureServer(server) {
+      server.middlewares.use(middleware);
+    },
+    configurePreviewServer(server) {
+      server.middlewares.use(middleware);
+    },
+  };
+}
+
+export default defineConfig(({ mode }) => {
+  const env = loadEnv(mode, process.cwd(), "");
+  const proxyConfig: LlmProxyConfig = {
+    apiKey: env.LLM_API_KEY,
+    baseUrl: env.LLM_BASE_URL,
+    model: env.LLM_MODEL,
+  };
+
+  return {
+    plugins: [react(), tailwindcss(), llmProxyPlugin(proxyConfig)],
+  };
+});

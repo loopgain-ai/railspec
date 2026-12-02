@@ -1,0 +1,77 @@
+{
+  "name": "railspec",
+  "private": true,
+  "version": "0.1.0",
+  "description": "RailSpec — Executable Intent Studio & deterministic MCP guardrails backed by a single intent.yaml IR.",
+  "author": "LoopGain Technologies Inc.",
+  "license": "Apache-2.0",
+  "homepage": "https://github.com/loopgain-ai/railspec#readme",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/loopgain-ai/railspec.git"
+  },
+  "bugs": {
+    "url": "https://github.com/loopgain-ai/railspec/issues"
+  },
+  "keywords": [
+    "ai-agents",
+    "guardrails",
+    "mcp",
+    "model-context-protocol",
+    "executable-intent",
+    "intent-yaml",
+    "spec-driven-development"
+  ],
+  "type": "module",
+  "files": [
+    "dist-mcp",
+    "integrations",
+    ".agents/skills",
+    ".claude-plugin",
+    ".mcp.json",
+    "examples",
+    "README.md",
+    "LICENSE",
+    "NOTICE",
+    "CONTRIBUTING.md"
+  ],
+  "bin": {
+    "railspec": "./dist-mcp/intent-cli.mjs",
+    "railspec-mcp": "./dist-mcp/guardrail-server.mjs",
+    "intent": "./dist-mcp/intent-cli.mjs",
+    "intent-mcp": "./dist-mcp/guardrail-server.mjs",
+    "intent-guardrail-mcp": "./dist-mcp/guardrail-server.mjs"
+  },
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc -b && vite build && npm run build:mcp",
+    "prepack": "npm run build",
+    "build:mcp-app": "vite build --config vite.mcp-app.config.ts",
+    "build:mcp": "npm run build:mcp-app && node scripts/build-mcp.mjs",
+    "railspec": "node dist-mcp/intent-cli.mjs",
+    "intent": "node dist-mcp/intent-cli.mjs",
+    "mcp": "node dist-mcp/guardrail-server.mjs",
+    "sync:antigravity": "npm run build && npm run railspec -- setup antigravity --install $HOME/.gemini/config/plugins/railspec",
+    "preview": "vite preview",
+    "test": "node --test tests/*.test.mjs"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/ext-apps": "^2.0.4",
+    "js-yaml": "^4.3.2",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0",
+    "zod": "^4.2.0"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "^4.0.0",
+    "@types/js-yaml": "^4.0.9",
+    "@types/node": "^22.10.0",
+    "@types/react": "^19.0.0",
+    "@types/react-dom": "^19.0.0",
+    "@vitejs/plugin-react": "^4.3.4",
+    "tailwindcss": "^4.0.0",
+    "typescript": "~5.7.2",
+    "vite": "^6.4.6",
+    "vite-plugin-singlefile": "^2.3.0"
+  }
+}

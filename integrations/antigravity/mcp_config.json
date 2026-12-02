@@ -1,0 +1,12 @@
+{
+  "mcpServers": {
+    "studio": {
+      "command": "node",
+      "args": ["${PLUGIN_ROOT}/bin/guardrail-server.mjs"],
+      "env": {
+        "RAILSPEC_STUDIO_APP_HTML": "${PLUGIN_ROOT}/bin/studio-app.html",
+        "RAILSPEC_DATA_DIR": "${PLUGIN_DATA}"
+      }
+    }
+  }
+}

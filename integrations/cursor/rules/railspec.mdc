@@ -1,0 +1,23 @@
+---
+description: RailSpec workflow (Typed NL bindings, edge-case assertions, Vitest/pytest generation, runtime guardrails, and drift verification via intent.yaml)
+globs:
+  - "**/intent.yaml"
+  - "**/*.intent.yaml"
+alwaysApply: false
+---
+
+# RailSpec (Cursor Rule)
+
+When creating or modifying `intent.yaml` or implementing a feature backed by a
+RailSpec contract (no external `LLM_API_KEY` needed):
+
+1. Call `intent_read(specPath)` to inspect existing `bindings[]`, `assertions[]`, and `invariants[]`.
+2. Bind any ambiguous terms to concrete schema fields (`file#symbol` or `table.column`) using `intent_apply_binding`.
+3. Propose 3–5 concrete edge-case counterexamples, confirm expected behavior with
+   the user, lock them with `intent_lock_assertion`, and generate tests via
+   `intent_compile(format: "vitest")` (JS/TS) or `intent_compile(format: "pytest")` (Python).
+4. Add hard runtime guardrails with `intent_add_invariant` (preferring token-aware
+   `command !invokes '...'` with `tools: ["shell"]` and `path !endsWith '...'` with
+   `tools: ["file_write"]`) and check sensitive tool calls with `guardrail_evaluate_tool_call`.
+5. Run `intent_check_drift(specPath, testPath)` after code edits to catch binding,
+   on-disk `file#symbol`, test, or invariant drift.

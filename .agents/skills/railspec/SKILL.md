@@ -1,0 +1,106 @@
+---
+name: railspec
+description: >-
+  Turn vague feature requests or agent workflows into a typed, verifiable
+  intent.yaml specification before writing code or taking real actions: bind
+  ambiguous phrases to workspace schemas (Phase 1), resolve concrete edge-case
+  counterexamples into assertions and Vitest tests (Phase 2), enforce
+  deterministic runtime guardrails (Phase 3), inspect/edit on the Spatial Canvas
+  (Phase 4), and verify zero contract drift after implementation (Phase 5).
+---
+
+# RailSpec Workflow (`intent.yaml` · IR v0.1)
+
+Use this workflow whenever a user gives an ambiguous feature spec, asks to
+harden an agent workflow with guardrails, or works with an `intent.yaml` file.
+
+> **No external `LLM_API_KEY` required:** Inside AI coding agents (Antigravity,
+> Claude Code, Codex, Cursor), *you* (the host agent) perform Phase 1 ambiguity
+> analysis, Phase 2 edge-case probing, and Tier 2 semantic drift reviews using
+> real workspace files, then persist structured results via RailSpec's MCP tools.
+
+## The 5-Step Contract Loop
+
+### Phase 1 — Typed Natural Language (Eliminate Ambiguity)
+1. Inspect the workspace for existing schemas (SQL migrations, Prisma models,
+   TypeScript interfaces, OpenAPI specs, or `intent.yaml`).
+2. Read the active spec via MCP tool `intent_read` (or create one with
+   `railspec init` / `intent_write`).
+3. Identify every vague adjective, metric, threshold, or unspecified action in
+   `intent.raw` (e.g., *"active users"*, *"almost over"*, *"notify"*,
+   *"large refunds"*, *"immediately"*), with 2–3 plain-English suggestions
+   grounded in actual workspace schema fields.
+4. **In MCP App hosts (Antigravity):** Immediately call
+   `intent_open_studio(phase: "p1", specPath: ..., issues: [...])` to open the
+   side pane with the ambiguous phrases highlighted and clickable suggestion
+   cards ready—do **not** use chat Q&A popups when Studio is available. Guide
+   the user through clicking/binding in the side pane (edits auto-save to
+   `intent.yaml`), or apply bindings via `intent_apply_binding` if they reply
+   in chat.
+   **In terminal-only hosts (Claude Code / Codex):** Confirm each binding in
+   chat and lock it with `intent_apply_binding`.
+
+### Phase 2 — Counterexample Loops (Lock Edge Cases & Tests)
+1. From the bound intent and schema, generate 3–5 tricky edge-case scenarios
+   with concrete JSON `input` payloads, a plain-English `question`, and 2–3
+   mutually exclusive `options` (marking the best option with
+   `recommended: true` and a short `rationale`).
+2. **In MCP App hosts (Antigravity):** Push them directly into the side pane
+   via `intent_open_studio(phase: "p2", counterexamples: [...])` so the user
+   clicks each outcome visually (auto-saving into `assertions[]`).
+   **In terminal-only hosts:** Present them as numbered choices in chat and
+   lock every decision via `intent_lock_assertion`.
+3. Compile runnable tests with `intent_compile(format: "vitest", outPath: ...)`
+   for JS/TS repos or `intent_compile(format: "pytest", outPath: ...)` for
+   Python repos (or `railspec compile --format vitest|pytest`) before
+   implementing production code.
+
+### Phase 3 — Deterministic Runtime Guardrails (Enforce Hard Boundaries)
+1. Identify high-stakes boundaries (spend limits, batch caps, forbidden tools,
+   protected shell commands/paths, approval gates).
+2. **In MCP App hosts (Antigravity):** Push tailored guardrail suggestions
+   directly into the side pane via
+   `intent_open_studio(phase: "p3", suggestedInvariants: [...])` (with plain-English
+   `label`, `rule`, `on_violation`, optional canonical `tools` scope like
+   `["file_write"]` or `["shell"]`—normalized across Antigravity, Claude Code,
+   Codex, and Cursor so read-only calls aren't blocked—`rationale`,
+   `recommended`, and optional `test_tool`/`test_payload`) so the user can click
+   to add and test them visually.
+   **In terminal-only hosts:** Add deterministic rules via `intent_add_invariant`,
+   using supported operators (`<=`, `>=`, `<`, `>`, `==`, `!=`, `contains`,
+   `!contains`, `startsWith`, `!startsWith`, `endsWith`, `!endsWith`, `invokes`,
+   `!invokes`, `matches`, `!matches`):
+   - `batch_size <= 500` (`halt_and_alert`)
+   - `amount_cents <= 25000` (`require_approval`)
+   - `tool != 'db.drop_table'` (`block_call`)
+   - `command !invokes 'rm -rf'` (`block_call` — token-aware; won't block `grep 'rm -rf'`)
+   - `command !invokes 'git commit --no-verify'` (`block_call`, `tools: ["shell"]`)
+   - `path !endsWith '.env'` (`require_approval`, `tools: ["file_write"]`)
+3. Before executing risky tool calls, verify them via
+   `guardrail_evaluate_tool_call` (or rely on the active `PreToolUse` hook /
+   transparent MCP upstream proxy).
+
+### Phase 4 — Visual Inspection & Editing (Spatial Canvas / Studio)
+- In MCP App hosts (such as Antigravity), call `intent_open_studio` to open the
+  live interactive **RailSpec Studio** directly in the side pane or sidebar.
+- In terminal-only hosts (Claude Code / Codex), edit `intent.yaml` via the MCP
+  tools or run `railspec compile --format md` / `railspec validate` in the shell.
+
+### Phase 5 — Final Verification & Drift Gate
+Before declaring a task complete (or when auditing an existing repo):
+1. Run `intent_check_drift` (or `railspec drift --spec intent.yaml --tests ...`)
+   for deterministic Tier 1 checks (binding offsets, `schema_ref` coverage,
+   invariant syntax, guardrail scoping/safety warnings, compiled test coverage,
+   and orphaned canvas nodes).
+2. Run a fresh-eyes Tier 2 final audit comparing `intent.yaml`, docs, hooks,
+   compiled specs/tests, and live source files to catch renamed fields,
+   payload-key mismatches, skipped branches, or unimplemented constraints.
+3. Confirm `intent.yaml` validation, drift checks, and locked assertions are
+   enforced by automated tests—and run the project's test suite to verify
+   everything passes.
+4. **In MCP App hosts (Antigravity):** Push the structured verification result
+   into Phase 5 via `intent_open_studio(phase: "p5", finalAudit: { status, timestamp, summary, testsPassed, testsFailed, reportPath, gates: [...] })`
+   so the completed audit and test count are clearly displayed in Studio.
+5. Whenever saving a Markdown drift report to disk, write it under the
+   gitignored `.railspec/reports/` directory (e.g., via `railspec drift --report`
+   or `intent_check_drift(writeReport: true)`) rather than the repository root.

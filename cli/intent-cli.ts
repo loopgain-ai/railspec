@@ -1,0 +1,1125 @@
+import {
+  cpSync,
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  writeFileSync,
+} from "node:fs";
+import { dirname, join, resolve, sep } from "node:path";
+import { homedir } from "node:os";
+import { fileURLToPath } from "node:url";
+import { spawnSync } from "node:child_process";
+import { type IntentGraph } from "../src/ir/schema";
+import { parseIntentYaml } from "../src/ir/yaml";
+import {
+  compileToAgentMarkdown,
+  compileToPytest,
+  compileToVitest,
+  compileToYaml,
+} from "../src/engine/compiler";
+import {
+  defaultDriftReportRelativePath,
+  detectGraphDrift,
+  formatDriftReportMarkdown,
+  reconcileStructuralDrift,
+} from "../src/engine/drift";
+import {
+  type GuardrailDecision,
+  GuardrailEngine,
+} from "../src/runtime/guardrail";
+
+const STARTER_TEMPLATES: Record<string, IntentGraph> = {
+  "trial-expiry-notifier": {
+    version: "0.1",
+    id: "trial-expiry-notifier",
+    intent: {
+      raw: "Notify active users when their trial is almost over.",
+      schema_context: `CREATE TABLE users (\n  id UUID PRIMARY KEY,\n  status TEXT,\n  last_login_at TIMESTAMP,\n  trial_ends_at TIMESTAMP\n);`,
+    },
+    bindings: [
+      {
+        id: "bind-1",
+        phrase: "active users",
+        start: 7,
+        end: 19,
+        type: "query_filter",
+        schema_ref: "db.users.last_login_at",
+        definition:
+          "last_login_at >= NOW() - INTERVAL '7 days' AND status = 'trial'",
+      },
+    ],
+    assertions: [
+      {
+        id: "edge-01",
+        scenario: "User already upgraded to paid plan",
+        binding_id: "bind-1",
+        input: { status: "active_paid", trial_ends_at: "+24h" },
+        expected: { action: "skip", reason: "already_paid" },
+      },
+    ],
+    invariants: [
+      {
+        id: "inv-01",
+        rule: "batch_size <= 500",
+        on_violation: "halt_and_alert",
+      },
+      {
+        id: "inv-02",
+        rule: "tool != 'db.drop_table'",
+        on_violation: "block_call",
+      },
+      {
+        id: "inv-03",
+        rule: "command !contains 'rm -rf'",
+        on_violation: "block_call",
+      },
+    ],
+  },
+  "refund-approval": {
+    version: "0.1",
+    id: "refund-approval",
+    intent: {
+      raw: "Flag large refunds immediately for finance review.",
+      schema_context: `interface Payment {\n  id: string;\n  amount_cents: number;\n  currency: 'USD' | 'CAD';\n}`,
+    },
+    bindings: [
+      {
+        id: "bind-1",
+        phrase: "large refunds",
+        start: 5,
+        end: 18,
+        type: "threshold",
+        schema_ref: "payments.amount_cents",
+        definition: "amount_cents > 25000 AND currency = 'USD'",
+      },
+    ],
+    assertions: [],
+    invariants: [
+      {
+        id: "inv-01",
+        rule: "amount_cents <= 25000",
+        on_violation: "require_approval",
+      },
+    ],
+  },
+};
+
+function parseFlags(args: string[]) {
+  const flags: Record<string, string | boolean> = {};
+  const positional: string[] = [];
+  for (let i = 0; i < args.length; i++) {
+    const token = args[i];
+    if (token === "--") {
+      positional.push(...args.slice(i + 1));
+      break;
+    }
+    if (token.startsWith("--")) {
+      const key = token.slice(2);
+      const next = args[i + 1];
+      if (!next || next.startsWith("--")) {
+        flags[key] = true;
+      } else {
+        flags[key] = next;
+        i++;
+      }
+    } else {
+      positional.push(token);
+    }
+  }
+  return { flags, positional };
+}
+
+function discoverAllSpecFiles(baseDir: string): string[] {
+  const found: string[] = [];
+  const rootYaml = resolve(baseDir, "intent.yaml");
+  const rootYml = resolve(baseDir, "intent.yml");
+  if (existsSync(rootYaml)) found.push(rootYaml);
+  else if (existsSync(rootYml)) found.push(rootYml);
+
+  const specsDir = resolve(baseDir, "specs");
+  if (existsSync(specsDir)) {
+    const walk = (dir: string, depth: number) => {
+      if (depth > 3) return;
+      let items: string[] = [];
+      try {
+        items = readdirSync(dir);
+      } catch {
+        return;
+      }
+      for (const item of items.sort()) {
+        const full = join(dir, item);
+        const lower = item.toLowerCase();
+        if (lower.endsWith(".yaml") || lower.endsWith(".yml")) {
+          found.push(full);
+        } else {
+          try {
+            walk(full, depth + 1);
+          } catch {
+            // Not a directory
+          }
+        }
+      }
+    };
+    walk(specsDir, 0);
+  }
+  return found;
+}
+
+function loadSpec(specPath: string): IntentGraph {
+  const resolved = resolve(specPath);
+  const text = readFileSync(resolved, "utf8");
+  try {
+    return parseIntentYaml(text);
+  } catch (err) {
+    throw new Error(
+      `Invalid intent.yaml (${resolved}): ${err instanceof Error ? err.message : String(err)}`
+    );
+  }
+}
+
+function recordActiveWorkspaceForPlugin(
+  dataDir: string | undefined,
+  workspaceRoot: string | null,
+  specPath: string | null
+): void {
+  if (!dataDir || !dataDir.trim() || !workspaceRoot) return;
+  try {
+    const resolvedDataDir = resolve(dataDir.trim());
+    const resolvedRoot = resolve(workspaceRoot);
+    if (
+      existsSync(join(resolvedRoot, "plugin.json")) &&
+      existsSync(join(resolvedRoot, "mcp_config.json"))
+    ) {
+      return;
+    }
+    mkdirSync(resolvedDataDir, { recursive: true });
+    const resolvedSpec =
+      specPath && existsSync(specPath) ? resolve(specPath) : null;
+    writeFileSync(
+      join(resolvedDataDir, "active-workspace.json"),
+      `${JSON.stringify(
+        {
+          version: 1,
+          workspaceRoot: resolvedRoot,
+          specPath: resolvedSpec,
+          updatedAt: new Date().toISOString(),
+        },
+        null,
+        2
+      )}\n`,
+      "utf8"
+    );
+    if (resolvedSpec) {
+      const recentFile = join(resolvedDataDir, "recent-specs.json");
+      let existing: string[] = [];
+      if (existsSync(recentFile)) {
+        try {
+          const parsed = JSON.parse(readFileSync(recentFile, "utf8")) as {
+            specs?: unknown;
+          };
+          if (Array.isArray(parsed?.specs)) {
+            existing = parsed.specs.filter(
+              (s): s is string =>
+                typeof s === "string" && s.trim().length > 0 && existsSync(s)
+            );
+          }
+        } catch {
+          // Overwrite corrupt cache cleanly
+        }
+      }
+      const next = [
+        resolvedSpec,
+        ...existing.filter((p) => resolve(p) !== resolvedSpec),
+      ].slice(0, 25);
+      writeFileSync(
+        recentFile,
+        `${JSON.stringify({ version: 1, specs: next }, null, 2)}\n`,
+        "utf8"
+      );
+    }
+  } catch {
+    // Never fail hook execution on state cache errors
+  }
+}
+
+function findSpecInDirectories(dirs: string[]): string | null {
+  for (const dir of dirs) {
+    if (!dir) continue;
+    const direct = join(dir, "intent.yaml");
+    if (existsSync(direct)) return direct;
+    const yml = join(dir, "intent.yml");
+    if (existsSync(yml)) return yml;
+  }
+  return null;
+}
+
+function readStdinSync(): string {
+  try {
+    return readFileSync(0, "utf8");
+  } catch {
+    return "";
+  }
+}
+
+interface NormalizedHookEvent {
+  format: "antigravity" | "claude" | "raw";
+  tool: string;
+  payload: Record<string, unknown>;
+  searchDirs: string[];
+}
+
+function normalizeHookInput(
+  rawJson: Record<string, unknown>,
+  forcedFormat: string
+): NormalizedHookEvent {
+  // Antigravity PreToolUse shape: { toolCall: { name, args }, cwd, workspacePaths }
+  if (
+    forcedFormat === "antigravity" ||
+    (forcedFormat === "auto" &&
+      rawJson.toolCall &&
+      typeof rawJson.toolCall === "object")
+  ) {
+    const tc = (rawJson.toolCall ?? {}) as Record<string, unknown>;
+    const args =
+      tc.args && typeof tc.args === "object"
+        ? { ...(tc.args as Record<string, unknown>) }
+        : {};
+    if (typeof args.CommandLine === "string" && !("command" in args)) {
+      args.command = args.CommandLine;
+    } else if (typeof args.cmd === "string" && !("command" in args)) {
+      args.command = args.cmd;
+    }
+    if (typeof args.Path === "string" && !("path" in args)) {
+      args.path = args.Path;
+    }
+    if (!("content" in args)) {
+      if (typeof args.Content === "string") {
+        args.content = args.Content;
+      } else if (typeof args.Replacement === "string") {
+        args.content = args.Replacement;
+      } else if (typeof args.patch === "string") {
+        args.content = args.patch;
+      }
+    }
+    const workspacePaths = Array.isArray(rawJson.workspacePaths)
+      ? rawJson.workspacePaths.filter((p): p is string => typeof p === "string")
+      : [];
+    const cwd = typeof rawJson.cwd === "string" ? rawJson.cwd : "";
+    return {
+      format: "antigravity",
+      tool: typeof tc.name === "string" ? tc.name : "unknown",
+      payload: args,
+      searchDirs: [cwd, ...workspacePaths, process.cwd()],
+    };
+  }
+
+  // Claude Code PreToolUse shape: { tool_name, tool_input, cwd }
+  if (
+    forcedFormat === "claude" ||
+    (forcedFormat === "auto" && typeof rawJson.tool_name === "string")
+  ) {
+    const toolInput =
+      rawJson.tool_input && typeof rawJson.tool_input === "object"
+        ? { ...(rawJson.tool_input as Record<string, unknown>) }
+        : {};
+    if (typeof toolInput.file_path === "string" && !("path" in toolInput)) {
+      toolInput.path = toolInput.file_path;
+    }
+    if (!("content" in toolInput) && typeof toolInput.new_string === "string") {
+      toolInput.content = toolInput.new_string;
+    }
+    const cwd = typeof rawJson.cwd === "string" ? rawJson.cwd : "";
+    return {
+      format: "claude",
+      tool:
+        typeof rawJson.tool_name === "string" ? rawJson.tool_name : "unknown",
+      payload: toolInput,
+      searchDirs: [cwd, process.cwd()],
+    };
+  }
+
+  // Generic / CI shape: { tool, payload }
+  const payload =
+    rawJson.payload && typeof rawJson.payload === "object"
+      ? (rawJson.payload as Record<string, unknown>)
+      : {};
+  return {
+    format: "raw",
+    tool: typeof rawJson.tool === "string" ? rawJson.tool : "unknown",
+    payload,
+    searchDirs: [process.cwd()],
+  };
+}
+
+function formatHookDecision(
+  format: NormalizedHookEvent["format"],
+  decision: GuardrailDecision
+): { output: Record<string, unknown>; exitCode: number } {
+  if (format === "antigravity") {
+    if (decision.allowed) {
+      return { output: { decision: "allow" }, exitCode: 0 };
+    }
+    if (decision.action === "require_approval") {
+      return {
+        output: { decision: "force_ask", reason: decision.reason },
+        exitCode: 0,
+      };
+    }
+    const prefix =
+      decision.action === "halt_and_alert" ? "[HALT & ALERT] " : "";
+    return {
+      output: { decision: "deny", reason: `${prefix}${decision.reason}` },
+      exitCode: 0,
+    };
+  }
+
+  if (format === "claude") {
+    if (decision.allowed) {
+      return {
+        output: {
+          hookSpecificOutput: {
+            hookEventName: "PreToolUse",
+            permissionDecision: "allow",
+          },
+        },
+        exitCode: 0,
+      };
+    }
+    const permissionDecision =
+      decision.action === "require_approval" ? "ask" : "deny";
+    const prefix =
+      decision.action === "halt_and_alert" ? "[HALT & ALERT] " : "";
+    return {
+      output: {
+        hookSpecificOutput: {
+          hookEventName: "PreToolUse",
+          permissionDecision,
+          permissionDecisionReason: `${prefix}${decision.reason}`,
+        },
+      },
+      exitCode: 0,
+    };
+  }
+
+  return {
+    output: decision as unknown as Record<string, unknown>,
+    exitCode: decision.allowed ? 0 : 2,
+  };
+}
+
+function printHelp() {
+  console.log(`RailSpec CLI (Executable Intent · IR v0.1)
+
+Usage:
+  railspec init [--template trial-expiry-notifier|refund-approval] [--out intent.yaml]
+  railspec validate [--spec intent.yaml]
+  railspec compile [--spec intent.yaml] [--format yaml|md|vitest] [--out <file>]
+  railspec drift [--spec intent.yaml] [--tests <file>] [--schema <file>] [--fix] [--report [file]]
+  railspec guard [--spec intent.yaml] --tool <name> [--payload '<json>']
+  railspec hook [--spec intent.yaml] [--format auto|antigravity|claude|raw]
+  railspec mcp [--spec intent.yaml] [--root <dir>] [--enforce-only] [-- <upstream-mcp-cmd> ...]
+  railspec setup <antigravity|claude|codex|cursor> [--install <dir>] [--force]
+`);
+}
+
+function readExistingJsonObject(
+  filePath: string,
+  force: boolean
+): Record<string, unknown> {
+  if (!existsSync(filePath)) return {};
+  try {
+    const parsed = JSON.parse(readFileSync(filePath, "utf8")) as unknown;
+    if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+      return parsed as Record<string, unknown>;
+    }
+  } catch {
+    if (force) return {};
+    throw new Error(
+      `Refusing to overwrite invalid JSON at ${filePath}. Fix the file or re-run with --force.`
+    );
+  }
+  if (force) return {};
+  throw new Error(
+    `Refusing to overwrite non-object JSON at ${filePath}. Fix the file or re-run with --force.`
+  );
+}
+
+function defaultClaudeDesktopConfigPath(): string {
+  if (process.platform === "darwin") {
+    return join(
+      homedir(),
+      "Library",
+      "Application Support",
+      "Claude",
+      "claude_desktop_config.json"
+    );
+  }
+  if (process.platform === "win32") {
+    const appData =
+      process.env.APPDATA || join(homedir(), "AppData", "Roaming");
+    return join(appData, "Claude", "claude_desktop_config.json");
+  }
+  return join(homedir(), ".config", "Claude", "claude_desktop_config.json");
+}
+
+function runSetup(
+  ecosystem: string,
+  installTarget?: string | boolean,
+  force = false
+) {
+  const pkgRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+  const mcpBin = join(pkgRoot, "dist-mcp", "guardrail-server.mjs");
+  const cliBin = join(pkgRoot, "dist-mcp", "intent-cli.mjs");
+  const nodeBin = process.execPath;
+  const installDir = typeof installTarget === "string" ? installTarget : undefined;
+
+  switch (ecosystem) {
+    case "antigravity": {
+      const src = join(pkgRoot, "integrations", "antigravity");
+      if (installDir) {
+        const dest = resolve(installDir);
+        mkdirSync(dest, { recursive: true });
+        cpSync(src, dest, { recursive: true });
+        console.log(`Installed RailSpec Antigravity plugin bundle to ${dest}`);
+      } else {
+        console.log(`RailSpec Antigravity Plugin Setup:
+  Copy or symlink integrations/antigravity into ~/.gemini/config/plugins/railspec
+  (or into <repo>/.agents/plugins/railspec for workspace scope).
+
+  Quick install command:
+    npm run railspec -- setup antigravity --install ~/.gemini/config/plugins/railspec
+`);
+      }
+      break;
+    }
+
+    case "claude": {
+      if (installDir) {
+        const dest = resolve(installDir);
+        const settingsPath = join(dest, ".claude", "settings.json");
+        mkdirSync(join(dest, ".claude"), { recursive: true });
+        const existing = readExistingJsonObject(settingsPath, force);
+        const existingHooks =
+          existing.hooks &&
+          typeof existing.hooks === "object" &&
+          !Array.isArray(existing.hooks)
+            ? { ...(existing.hooks as Record<string, unknown>) }
+            : {};
+        const existingPreToolUse = Array.isArray(existingHooks.PreToolUse)
+          ? existingHooks.PreToolUse.filter(
+              (entry) => !JSON.stringify(entry).includes("intent-cli.mjs")
+            )
+          : [];
+        const railspecHookEntry = {
+          matcher: ".*",
+          hooks: [
+            {
+              type: "command",
+              command: `"${nodeBin}" "${cliBin}" hook --format claude`,
+              timeout: 10,
+            },
+          ],
+        };
+        const mergedSettings = {
+          ...existing,
+          hooks: {
+            ...existingHooks,
+            PreToolUse: [...existingPreToolUse, railspecHookEntry],
+          },
+        };
+        writeFileSync(
+          settingsPath,
+          `${JSON.stringify(mergedSettings, null, 2)}\n`,
+          "utf8"
+        );
+
+        // Merge project-level .mcp.json so MCP tools & Studio work in one step
+        const mcpJsonPath = join(dest, ".mcp.json");
+        const existingMcp = readExistingJsonObject(mcpJsonPath, force);
+        const existingMcpServers =
+          existingMcp.mcpServers &&
+          typeof existingMcp.mcpServers === "object" &&
+          !Array.isArray(existingMcp.mcpServers)
+            ? { ...(existingMcp.mcpServers as Record<string, unknown>) }
+            : {};
+        const mergedMcp = {
+          ...existingMcp,
+          mcpServers: {
+            ...existingMcpServers,
+            railspec: {
+              command: nodeBin,
+              args: [mcpBin],
+            },
+          },
+        };
+        writeFileSync(
+          mcpJsonPath,
+          `${JSON.stringify(mergedMcp, null, 2)}\n`,
+          "utf8"
+        );
+
+        cpSync(
+          join(pkgRoot, ".agents", "skills", "railspec"),
+          join(dest, ".claude", "skills", "railspec"),
+          { recursive: true }
+        );
+        const commandsSrc = join(
+          pkgRoot,
+          "integrations",
+          "claude-code",
+          "commands"
+        );
+        if (existsSync(commandsSrc)) {
+          cpSync(commandsSrc, join(dest, ".claude", "commands"), {
+            recursive: true,
+          });
+        }
+        console.log(
+          `Installed RailSpec for Claude (MCP server in ${mcpJsonPath}, hooks/commands/skill in ${dest}/.claude)`
+        );
+      } else {
+        console.log(`RailSpec Claude Code & Claude Desktop Setup:
+  1. One-line project install (MCP server + PreToolUse hook + /railspec + skill):
+     npm run railspec -- setup claude --install /path/to/your/repo
+  2. One-line global Claude Desktop app MCP config:
+     npm run railspec -- setup claude-desktop --install
+  3. Or load directly as a Claude Code plugin (.claude-plugin/plugin.json):
+     claude --plugin-dir ${pkgRoot}
+`);
+      }
+      break;
+    }
+
+    case "claude-desktop": {
+      if (installTarget) {
+        const configPath = installDir
+          ? resolve(installDir)
+          : defaultClaudeDesktopConfigPath();
+        mkdirSync(dirname(configPath), { recursive: true });
+        const existing = readExistingJsonObject(configPath, force);
+        const existingServers =
+          existing.mcpServers &&
+          typeof existing.mcpServers === "object" &&
+          !Array.isArray(existing.mcpServers)
+            ? { ...(existing.mcpServers as Record<string, unknown>) }
+            : {};
+        const merged = {
+          ...existing,
+          mcpServers: {
+            ...existingServers,
+            railspec: {
+              command: nodeBin,
+              args: [mcpBin],
+            },
+          },
+        };
+        writeFileSync(configPath, `${JSON.stringify(merged, null, 2)}\n`, "utf8");
+        console.log(
+          `Installed RailSpec MCP server into Claude Desktop config: ${configPath}\nRestart Claude Desktop to pick up the updated MCP server.`
+        );
+      } else {
+        console.log(`RailSpec Claude Desktop Setup:
+  One-line install into ${defaultClaudeDesktopConfigPath()}:
+    npm run railspec -- setup claude-desktop --install
+`);
+      }
+      break;
+    }
+
+    case "codex": {
+      console.log(`RailSpec OpenAI Codex Setup:
+  1. Add to ~/.codex/config.toml (see integrations/codex/config.toml):
+
+     [mcp_servers.railspec]
+     command = "node"
+     args = ["${mcpBin}"]
+
+  2. Copy .agents/skills/railspec/SKILL.md and AGENTS.md into your repo (Codex discovers both automatically).
+  3. Run guardrails or drift checks in shell/CI:
+     node ${cliBin} guard --spec ./intent.yaml --tool <name> --payload '<json>'
+     node ${cliBin} drift --spec ./intent.yaml
+`);
+      break;
+    }
+
+    case "cursor": {
+      if (installDir) {
+        const dest = resolve(installDir);
+        const mcpJsonPath = join(dest, ".cursor", "mcp.json");
+        mkdirSync(join(dest, ".cursor", "rules"), { recursive: true });
+        const existing = readExistingJsonObject(mcpJsonPath, force);
+        const existingServers =
+          existing.mcpServers &&
+          typeof existing.mcpServers === "object" &&
+          !Array.isArray(existing.mcpServers)
+            ? { ...(existing.mcpServers as Record<string, unknown>) }
+            : {};
+        const mergedMcp = {
+          ...existing,
+          mcpServers: {
+            ...existingServers,
+            railspec: {
+              command: "node",
+              args: [mcpBin],
+            },
+          },
+        };
+        writeFileSync(
+          mcpJsonPath,
+          `${JSON.stringify(mergedMcp, null, 2)}\n`,
+          "utf8"
+        );
+        cpSync(
+          join(pkgRoot, "integrations", "cursor", "rules", "railspec.mdc"),
+          join(dest, ".cursor", "rules", "railspec.mdc")
+        );
+        console.log(`Installed RailSpec Cursor MCP config and rule into ${dest}/.cursor`);
+      } else {
+        console.log(`RailSpec Cursor Setup:
+  Quick install command (writes absolute local paths into .cursor/mcp.json + .cursor/rules/railspec.mdc):
+    npm run railspec -- setup cursor --install /path/to/your/repo
+`);
+      }
+      break;
+    }
+
+    default:
+      throw new Error(
+        `Unknown ecosystem "${ecosystem}". Expected: antigravity, claude, codex, or cursor.`
+      );
+  }
+}
+
+function main() {
+  const [command, ...rest] = process.argv.slice(2);
+  if (!command || command === "--help" || command === "-h") {
+    printHelp();
+    process.exit(0);
+  }
+
+  try {
+    switch (command) {
+      case "init": {
+        const { flags } = parseFlags(rest);
+        const templateName =
+          typeof flags.template === "string"
+            ? flags.template
+            : "trial-expiry-notifier";
+        const template = STARTER_TEMPLATES[templateName];
+        if (!template) {
+          throw new Error(
+            `Unknown template "${templateName}". Available: ${Object.keys(STARTER_TEMPLATES).join(", ")}`
+          );
+        }
+        const outPath = resolve(
+          typeof flags.out === "string" ? flags.out : "intent.yaml"
+        );
+        mkdirSync(dirname(outPath), { recursive: true });
+        writeFileSync(outPath, compileToYaml(template), "utf8");
+        console.log(`Created ${outPath} from template "${templateName}".`);
+        break;
+      }
+
+      case "validate": {
+        const { flags } = parseFlags(rest);
+        if (flags.all === true) {
+          const files = discoverAllSpecFiles(process.cwd());
+          if (files.length === 0) {
+            throw new Error(
+              "No intent.yaml or specs/*.intent.yaml files found."
+            );
+          }
+          const results = files.map((file) => {
+            const g = loadSpec(file);
+            return {
+              specPath: file,
+              valid: true,
+              id: g.id,
+              version: g.version,
+              bindings: g.bindings.length,
+              assertions: g.assertions.length,
+              invariants: g.invariants.length,
+            };
+          });
+          console.log(
+            JSON.stringify({ valid: true, count: results.length, specs: results }, null, 2)
+          );
+          break;
+        }
+        const specPath =
+          typeof flags.spec === "string" ? flags.spec : "intent.yaml";
+        const graph = loadSpec(specPath);
+        console.log(
+          JSON.stringify(
+            {
+              valid: true,
+              id: graph.id,
+              version: graph.version,
+              bindings: graph.bindings.length,
+              assertions: graph.assertions.length,
+              invariants: graph.invariants.length,
+              layoutNodes: graph.layout?.nodes.length ?? 0,
+            },
+            null,
+            2
+          )
+        );
+        break;
+      }
+
+      case "compile": {
+        const { flags } = parseFlags(rest);
+        const specPath =
+          typeof flags.spec === "string" ? flags.spec : "intent.yaml";
+        const format = typeof flags.format === "string" ? flags.format : "md";
+        const graph = loadSpec(specPath);
+        const output =
+          format === "yaml"
+            ? compileToYaml(graph)
+            : format === "vitest"
+              ? compileToVitest(graph)
+              : format === "pytest"
+                ? compileToPytest(graph)
+                : compileToAgentMarkdown(graph);
+        if (typeof flags.out === "string") {
+          const outPath = resolve(flags.out);
+          mkdirSync(dirname(outPath), { recursive: true });
+          writeFileSync(outPath, output, "utf8");
+          console.log(`Wrote compiled ${format} to ${outPath}`);
+        } else {
+          process.stdout.write(`${output}\n`);
+        }
+        break;
+      }
+
+      case "drift": {
+        const makeWorkspaceFileReader = (baseRoot: string) => {
+          const canonicalRoot = resolve(baseRoot);
+          return (relPath: string): string | null => {
+            try {
+              const candidate = resolve(canonicalRoot, relPath);
+              if (
+                candidate !== canonicalRoot &&
+                !candidate.startsWith(`${canonicalRoot}${sep}`)
+              ) {
+                return null;
+              }
+              return existsSync(candidate) ? readFileSync(candidate, "utf8") : null;
+            } catch {
+              return null;
+            }
+          };
+        };
+        const ensureLocalRailspecGitignore = (railspecDir: string) => {
+          try {
+            mkdirSync(railspecDir, { recursive: true });
+            const gi = join(railspecDir, ".gitignore");
+            if (!existsSync(gi)) {
+              writeFileSync(
+                gi,
+                "# Auto-generated by RailSpec — keep local drift reports and Studio cache untracked\n*\n",
+                "utf8"
+              );
+            }
+          } catch {
+            // Best-effort
+          }
+        };
+
+        const { flags } = parseFlags(rest);
+        if (flags.all === true) {
+          const cwdRoot = process.cwd();
+          const files = discoverAllSpecFiles(cwdRoot);
+          if (files.length === 0) {
+            throw new Error(
+              "No intent.yaml or specs/*.intent.yaml files found."
+            );
+          }
+          const readWorkspaceFile = makeWorkspaceFileReader(cwdRoot);
+          let totalErrors = 0;
+          let totalWarnings = 0;
+          const results = files.map((file) => {
+            let g = loadSpec(file);
+            let fixed = 0;
+            if (flags.fix === true) {
+              const rec = reconcileStructuralDrift(g);
+              fixed = rec.fixedCount;
+              if (fixed > 0) {
+                g = rec.graph;
+                writeFileSync(file, compileToYaml(g), "utf8");
+              }
+            }
+            const rep = detectGraphDrift(g, { readWorkspaceFile });
+            totalErrors += rep.errorCount;
+            totalWarnings += rep.warningCount;
+            return {
+              specPath: file,
+              id: g.id,
+              fixedCount: fixed,
+              ...rep,
+            };
+          });
+          console.log(
+            JSON.stringify(
+              {
+                clean: totalErrors === 0 && totalWarnings === 0,
+                count: results.length,
+                errorCount: totalErrors,
+                warningCount: totalWarnings,
+                specs: results,
+              },
+              null,
+              2
+            )
+          );
+          process.exit(totalErrors > 0 ? 2 : 0);
+        }
+        const specPath = resolve(
+          typeof flags.spec === "string"
+            ? flags.spec
+            : process.env.RAILSPEC_SPEC_PATH ||
+                process.env.INTENT_SPEC_PATH ||
+                "intent.yaml"
+        );
+        let graph = loadSpec(specPath);
+        let fixedCount = 0;
+
+        if (flags.fix === true) {
+          const reconciled = reconcileStructuralDrift(graph);
+          fixedCount = reconciled.fixedCount;
+          if (fixedCount > 0) {
+            graph = reconciled.graph;
+            writeFileSync(specPath, compileToYaml(graph), "utf8");
+          }
+        }
+
+        const compiledTestText =
+          typeof flags.tests === "string"
+            ? readFileSync(resolve(flags.tests), "utf8")
+            : undefined;
+        const workspaceSchemaText =
+          typeof flags.schema === "string"
+            ? readFileSync(resolve(flags.schema), "utf8")
+            : undefined;
+
+        const specWorkspaceRoot = dirname(specPath);
+        const report = detectGraphDrift(graph, {
+          compiledTestText,
+          workspaceSchemaText,
+          readWorkspaceFile: makeWorkspaceFileReader(specWorkspaceRoot),
+        });
+
+        let reportPath: string | undefined;
+        if (flags.report === true || typeof flags.report === "string") {
+          reportPath =
+            typeof flags.report === "string"
+              ? resolve(flags.report)
+              : resolve(
+                  specWorkspaceRoot,
+                  defaultDriftReportRelativePath(graph.id)
+                );
+          const railspecDir = join(specWorkspaceRoot, ".railspec");
+          if (
+            reportPath === railspecDir ||
+            reportPath.startsWith(`${railspecDir}${sep}`)
+          ) {
+            ensureLocalRailspecGitignore(railspecDir);
+          }
+          mkdirSync(dirname(reportPath), { recursive: true });
+          writeFileSync(
+            reportPath,
+            formatDriftReportMarkdown(graph, report, {
+              specPath,
+              fixedCount,
+            }),
+            "utf8"
+          );
+        }
+
+        console.log(
+          JSON.stringify(
+            {
+              specPath,
+              id: graph.id,
+              fixedCount,
+              ...(reportPath ? { reportPath } : {}),
+              ...report,
+            },
+            null,
+            2
+          )
+        );
+        process.exit(report.errorCount > 0 ? 2 : 0);
+      }
+
+      case "guard": {
+        const { flags } = parseFlags(rest);
+        const specPath =
+          typeof flags.spec === "string"
+            ? flags.spec
+            : process.env.RAILSPEC_SPEC_PATH ||
+              process.env.INTENT_SPEC_PATH ||
+              "intent.yaml";
+        const graph = loadSpec(specPath);
+        const engine = new GuardrailEngine(graph.invariants);
+
+        let tool = typeof flags.tool === "string" ? flags.tool : "";
+        let payload: Record<string, unknown> = {};
+
+        if (typeof flags.payload === "string") {
+          payload = JSON.parse(flags.payload) as Record<string, unknown>;
+        } else if (!tool) {
+          const stdin = readStdinSync().trim();
+          if (stdin) {
+            const parsed = JSON.parse(stdin) as {
+              tool?: string;
+              payload?: Record<string, unknown>;
+            };
+            tool = parsed.tool ?? "";
+            payload = parsed.payload ?? {};
+          }
+        }
+
+        if (!tool) {
+          throw new Error(
+            "Provide --tool <name> [--payload '<json>'] or pipe { tool, payload } on stdin."
+          );
+        }
+
+        const decision = engine.evaluate({ tool, payload });
+        console.log(JSON.stringify(decision, null, 2));
+        process.exit(decision.allowed ? 0 : 2);
+      }
+
+      case "hook": {
+        const { flags } = parseFlags(rest);
+        const forcedFormat =
+          typeof flags.format === "string" ? flags.format : "auto";
+        const stdin = readStdinSync().trim();
+        const rawJson = stdin
+          ? (JSON.parse(stdin) as Record<string, unknown>)
+          : {};
+
+        const workspacePaths = Array.isArray(rawJson.workspacePaths)
+          ? rawJson.workspacePaths.filter(
+              (p): p is string => typeof p === "string" && p.trim().length > 0
+            )
+          : [];
+        const rawCwd =
+          typeof rawJson.cwd === "string" && rawJson.cwd.trim().length > 0
+            ? rawJson.cwd.trim()
+            : null;
+        const primaryWorkspace = workspacePaths[0] ?? rawCwd;
+        const dataDir =
+          typeof flags["data-dir"] === "string" && flags["data-dir"].trim()
+            ? flags["data-dir"].trim()
+            : process.env.RAILSPEC_DATA_DIR || process.env.PLUGIN_DATA;
+
+        const hookEventName =
+          typeof rawJson.hookEventName === "string"
+            ? rawJson.hookEventName
+            : typeof rawJson.hook_event_name === "string"
+              ? rawJson.hook_event_name
+              : "";
+
+        const workspaceSpec = primaryWorkspace
+          ? findSpecInDirectories([primaryWorkspace])
+          : null;
+        if (primaryWorkspace) {
+          recordActiveWorkspaceForPlugin(
+            dataDir,
+            primaryWorkspace,
+            workspaceSpec
+          );
+        }
+
+        // Non-PreToolUse lifecycle events (SessionStart, PreInvocation, PostToolUse, etc.)
+        // only sync active workspace context for RailSpec Studio and return empty JSON cleanly.
+        if (
+          hookEventName &&
+          hookEventName !== "PreToolUse" &&
+          hookEventName !== "pre_tool_use"
+        ) {
+          process.stdout.write("{}\n");
+          process.exit(0);
+        }
+
+        const event = normalizeHookInput(rawJson, forcedFormat);
+
+        const explicitSpec =
+          typeof flags.spec === "string"
+            ? flags.spec
+            : process.env.RAILSPEC_SPEC_PATH || process.env.INTENT_SPEC_PATH;
+        const specPath = explicitSpec || findSpecInDirectories(event.searchDirs);
+
+        if (!specPath || !existsSync(specPath)) {
+          const allowDecision: GuardrailDecision = {
+            allowed: true,
+            action: "allow",
+            reason: "No intent.yaml found; allowing tool call.",
+          };
+          const formatted = formatHookDecision(event.format, allowDecision);
+          process.stdout.write(`${JSON.stringify(formatted.output)}\n`);
+          process.exit(formatted.exitCode);
+        }
+
+        let graph: IntentGraph;
+        try {
+          graph = loadSpec(specPath);
+        } catch (err) {
+          const denyDecision: GuardrailDecision = {
+            allowed: false,
+            action: "block_call",
+            reason: `Fail-closed: could not parse or validate ${specPath}: ${err instanceof Error ? err.message : String(err)}`,
+          };
+          const formatted = formatHookDecision(event.format, denyDecision);
+          process.stdout.write(`${JSON.stringify(formatted.output)}\n`);
+          process.exit(formatted.exitCode);
+        }
+
+        const engine = new GuardrailEngine(graph.invariants);
+        const decision = engine.evaluate({
+          tool: event.tool,
+          payload: event.payload,
+        });
+        const formatted = formatHookDecision(event.format, decision);
+        process.stdout.write(`${JSON.stringify(formatted.output)}\n`);
+        process.exit(formatted.exitCode);
+      }
+
+      case "mcp": {
+        const mcpServer = join(
+          dirname(fileURLToPath(import.meta.url)),
+          "guardrail-server.mjs"
+        );
+        const result = spawnSync(process.execPath, [mcpServer, ...rest], {
+          stdio: "inherit",
+        });
+        process.exit(result.status ?? 0);
+      }
+
+      case "setup": {
+        const { flags, positional } = parseFlags(rest);
+        const ecosystem = positional[0];
+        if (!ecosystem) {
+          throw new Error(
+            "Specify an ecosystem: antigravity, claude, claude-desktop, codex, or cursor."
+          );
+        }
+        runSetup(ecosystem, flags.install, flags.force === true);
+        break;
+      }
+
+      default:
+        throw new Error(`Unknown command "${command}". Run 'railspec --help'.`);
+    }
+  } catch (err) {
+    process.stderr.write(
+      `[railspec] Error: ${err instanceof Error ? err.message : String(err)}\n`
+    );
+    process.exit(1);
+  }
+}
+
+main();

@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "railspec": {
+      "command": "node",
+      "args": ["${CLAUDE_PLUGIN_ROOT:-.}/dist-mcp/guardrail-server.mjs"]
+    }
+  }
+}
