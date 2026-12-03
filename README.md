@@ -4,6 +4,11 @@
 
 # RailSpec
 
+[![CI](https://github.com/loopgain-ai/railspec/actions/workflows/ci.yml/badge.svg)](https://github.com/loopgain-ai/railspec/actions/workflows/ci.yml)
+[![License](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
+[![npm](https://img.shields.io/npm/v/railspec.svg)](https://www.npmjs.com/package/railspec)
+[![Node](https://img.shields.io/badge/node-%3E%3D20-brightgreen.svg)](package.json)
+
 **Executable Intent Studio, deterministic MCP guardrails, and continuous drift verification backed by a single `intent.yaml` IR.**
 
 English is too ambiguous, code is too brittle—and you can't trust AI agents with raw tool calls. **RailSpec** lives in the gap between the two: turn vague natural language into typed schema bindings, edge-case tests, hard runtime guardrails, and continuous contract drift checks—all stored in one diffable, Zod-validated `intent.yaml` file.

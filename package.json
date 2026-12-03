@@ -1,10 +1,15 @@
 {
   "name": "railspec",
-  "private": true,
   "version": "0.1.0",
   "description": "RailSpec — Executable Intent Studio & deterministic MCP guardrails backed by a single intent.yaml IR.",
   "author": "LoopGain Technologies Inc.",
   "license": "Apache-2.0",
+  "publishConfig": {
+    "access": "public"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  },
   "homepage": "https://github.com/loopgain-ai/railspec#readme",
   "repository": {
     "type": "git",
@@ -15,12 +20,21 @@
   },
   "keywords": [
     "ai-agents",
+    "agentic-ai",
     "guardrails",
+    "llm-safety",
     "mcp",
     "model-context-protocol",
     "executable-intent",
     "intent-yaml",
-    "spec-driven-development"
+    "spec-driven-development",
+    "drift-detection",
+    "claude-code",
+    "cursor",
+    "codex",
+    "antigravity",
+    "vitest",
+    "pytest"
   ],
   "type": "module",
   "files": [
