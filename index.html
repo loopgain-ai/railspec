@@ -3,12 +3,130 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#09090b" />
+    <meta name="author" content="LoopGain Technologies Inc." />
+    <meta
+      name="robots"
+      content="index, follow, max-image-preview:large, max-snippet:-1"
+    />
     <link rel="icon" type="image/svg+xml" href="/logo.svg" />
+    <link rel="canonical" href="https://railspec.dev/" />
     <meta
       name="description"
-      content="RailSpec — Turn vague English into typed specs, edge-case tests, deterministic MCP guardrails, and a live spatial canvas backed by intent.yaml."
+      content="RailSpec — Open-source Executable Intent Studio, deterministic MCP guardrails, and continuous contract drift verification backed by intent.yaml."
     />
-    <title>RailSpec · Executable Intent Studio</title>
+    <meta property="og:site_name" content="RailSpec" />
+    <meta property="og:url" content="https://railspec.dev/" />
+    <meta
+      property="og:title"
+      content="RailSpec · Executable Intent & Deterministic MCP Guardrails"
+    />
+    <meta
+      property="og:description"
+      content="English is too ambiguous. Code is too brittle. Make intent executable with typed schema bindings, Vitest/pytest edge-case suites, deterministic MCP guardrails, and continuous drift checks in one intent.yaml."
+    />
+    <meta property="og:type" content="website" />
+    <meta property="og:image" content="https://railspec.dev/og-image.png" />
+    <meta property="og:image:width" content="1280" />
+    <meta property="og:image:height" content="820" />
+    <meta
+      property="og:image:alt"
+      content="RailSpec Studio showing Typed Natural Language Linter with live intent.yaml compilation"
+    />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta
+      name="twitter:title"
+      content="RailSpec · Executable Intent & Deterministic MCP Guardrails"
+    />
+    <meta
+      name="twitter:description"
+      content="English is too ambiguous. Code is too brittle. Make intent executable with intent.yaml."
+    />
+    <meta name="twitter:image" content="https://railspec.dev/og-image.png" />
+    <meta
+      name="twitter:image:alt"
+      content="RailSpec Studio showing Typed Natural Language Linter with live intent.yaml compilation"
+    />
+    <title>RailSpec · Executable Intent & Deterministic MCP Guardrails</title>
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@graph": [
+          {
+            "@type": "WebSite",
+            "@id": "https://railspec.dev/#website",
+            "url": "https://railspec.dev/",
+            "name": "RailSpec",
+            "description": "Open-source Executable Intent Studio, deterministic MCP guardrails, and continuous contract drift verification backed by intent.yaml.",
+            "publisher": {
+              "@type": "Organization",
+              "name": "LoopGain Technologies Inc.",
+              "url": "https://github.com/loopgain-ai/railspec"
+            }
+          },
+          {
+            "@type": "SoftwareApplication",
+            "@id": "https://railspec.dev/#software",
+            "name": "RailSpec",
+            "url": "https://railspec.dev/",
+            "downloadUrl": "https://www.npmjs.com/package/railspec",
+            "codeRepository": "https://github.com/loopgain-ai/railspec",
+            "applicationCategory": "DeveloperApplication",
+            "operatingSystem": "Cross-platform (Node.js >= 20, Web)",
+            "softwareVersion": "0.1.0",
+            "license": "https://www.apache.org/licenses/LICENSE-2.0",
+            "description": "Turn vague natural language into typed schema bindings, Vitest/pytest edge-case tests, deterministic TypeScript MCP guardrails, a bidirectional spatial canvas, and continuous drift checks backed by intent.yaml.",
+            "offers": {
+              "@type": "Offer",
+              "price": "0",
+              "priceCurrency": "USD"
+            },
+            "author": {
+              "@type": "Organization",
+              "name": "LoopGain Technologies Inc."
+            }
+          },
+          {
+            "@type": "FAQPage",
+            "@id": "https://railspec.dev/#faq",
+            "mainEntity": [
+              {
+                "@type": "Question",
+                "name": "What is RailSpec?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "RailSpec is an open-source (Apache-2.0) Executable Intent Studio, CLI, and deterministic MCP guardrail runtime backed by a single diffable intent.yaml intermediate representation. It turns ambiguous natural-language specs into typed schema bindings, Vitest or pytest edge-case suites, hard runtime invariants, and continuous contract drift checks."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "Does RailSpec require an external LLM API key inside AI coding agents?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "No. When installed in Antigravity, Claude Code, Claude Desktop, OpenAI Codex, or Cursor, your host coding agent supplies the reasoning directly via RailSpec's MCP tools. The standalone web Studio also boots immediately in Offline Demo Mode with no API key required."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "How do RailSpec's deterministic MCP guardrails work?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "RailSpec evaluates invariants[] in pure TypeScript with no eval and no LLM in the loop. It supports conditional rules (when), token-aware shell command rules (such as command !invokes 'git push --force' without false positives on grep or commit messages), bounded regex matching, and portable tool scopes via an MCP server, transparent upstream MCP proxy, or PreToolUse agent hooks."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "How do I install RailSpec and wire it into my project?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "RailSpec requires Node.js 20 or later and is live on npm as railspec. Run npx railspec init to create an intent.yaml spec, npx railspec compile --format vitest (or pytest) to generate tests, or npx railspec setup antigravity|claude|codex|cursor to connect your AI coding agent."
+                }
+              }
+            ]
+          }
+        ]
+      }
+    </script>
   </head>
   <body class="bg-zinc-950 text-zinc-100 antialiased">
     <div id="root"></div>

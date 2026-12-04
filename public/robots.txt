@@ -1,0 +1,17 @@
+User-agent: *
+Allow: /
+
+# Explicitly welcome AI search & answer engine crawlers
+User-agent: OAI-SearchBot
+Allow: /
+
+User-agent: ChatGPT-User
+Allow: /
+
+User-agent: Claude-SearchBot
+Allow: /
+
+User-agent: PerplexityBot
+Allow: /
+
+Sitemap: https://railspec.dev/sitemap.xml

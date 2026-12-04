@@ -124,6 +124,9 @@ export default defineConfig(({ mode }) => {
   };
 
   return {
+    define: {
+      __RAILSPEC_MCP_APP__: false,
+    },
     plugins: [react(), tailwindcss(), llmProxyPlugin(proxyConfig)],
   };
 });
