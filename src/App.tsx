@@ -100,7 +100,12 @@ function normalizeGraphForYaml(g: IntentGraph): IntentGraph {
   };
 }
 
-export default function App() {
+export interface AppProps {
+  onBackToHome?: () => void;
+  initialPhase?: StudioPhase;
+}
+
+export default function App({ onBackToHome, initialPhase }: AppProps = {}) {
   const initial = useMemo(() => getInitialGraph(), []);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const lastSyncedYamlRef = useRef<string | null>(null);
@@ -109,7 +114,7 @@ export default function App() {
   const activeRawRef = useRef<string>(initial.graph.intent.raw);
   const issuesRef = useRef<AmbiguityIssue[]>([]);
 
-  const [phase, setPhase] = useState<StudioPhase>("p1");
+  const [phase, setPhase] = useState<StudioPhase>(initialPhase ?? "p1");
   const [outputTab, setOutputTab] = useState<OutputTab>("yaml");
 
   const [specId, setSpecId] = useState(initial.graph.id);
@@ -638,6 +643,16 @@ export default function App() {
         <header className="flex flex-wrap items-center justify-between gap-4 border-b border-zinc-800 pb-4">
           <div className="space-y-1">
             <div className="flex flex-wrap items-center gap-2">
+              {onBackToHome && !mcp.isConnected && (
+                <button
+                  type="button"
+                  onClick={onBackToHome}
+                  className="text-xs px-2.5 py-1 rounded-md border border-zinc-800 bg-zinc-900/80 text-zinc-300 hover:text-zinc-100 hover:border-zinc-700 transition mr-1"
+                  aria-label="Back to RailSpec home page"
+                >
+                  ← Home
+                </button>
+              )}
               <svg
                 xmlns="http://www.w3.org/2000/svg"
                 viewBox="0 0 64 64"

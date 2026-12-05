@@ -1,0 +1,37 @@
+# RailSpec
+
+> Open-source Executable Intent Studio, deterministic MCP guardrails, and continuous contract drift verification backed by a single `intent.yaml` IR (Apache-2.0).
+
+English is too ambiguous. Code is too brittle. RailSpec makes intent executable by turning vague natural-language specs into typed schema bindings, runnable edge-case tests (Vitest / pytest), deterministic TypeScript runtime guardrails (no `eval`, no LLM-in-the-loop), a bidirectional spatial canvas, and continuous drift checks.
+
+## Key Links
+
+- Website: https://railspec.dev/
+- Interactive Web Studio (Offline Demo Mode, no API key required): https://railspec.dev/studio
+- GitHub Repository: https://github.com/loopgain-ai/railspec
+- npm Package: https://www.npmjs.com/package/railspec
+- License: Apache-2.0 (LoopGain Technologies Inc.)
+
+## 5-Phase Architecture (`intent.yaml` IR v0.1)
+
+1. **Typed NL Linter (`intent` + `bindings[]`)**: Highlights ambiguous words (e.g., "active users", "almost over") and binds them to real workspace schemas (`db.users.trial_ends_at`, `file#symbol`, tool names).
+2. **Counterexample Engine (`assertions[]`)**: Probes edge cases before implementation and compiles them to runnable Vitest (`.test.ts`) or pytest (`test_*.py`) suites.
+3. **Deterministic Guardrail Runtime (`invariants[]`)**: Enforces hard rules in pure TypeScript — including conditional rules (`when: "env == 'prod'"`), token-aware shell command rules (`command !invokes 'git push --force'` with zero false positives on `grep`/`echo`), bounded regex (`!matches`), and portable tool scopes (`tools: ["shell"]`, `["file_write"]`) — via MCP server, transparent upstream MCP proxy, or `PreToolUse` hooks.
+4. **Bidirectional Spatial Canvas (`layout.nodes[]`)**: Visual node graph synced bidirectionally with `intent.yaml`, highlighting drifted bindings or failing invariants.
+5. **Continuous Contract Drift Verification (`railspec drift` / `intent_check_drift`)**: Detects stale offsets, renamed schema fields, unparseable invariants, and missing tests in CI or via MCP, with structural auto-fix.
+
+## Supported AI Coding Agents (Zero External API Key Needed)
+
+- **Antigravity**: `npx railspec setup antigravity --install ~/.gemini/config/plugins/railspec`
+- **Claude Code & Claude Desktop**: `npx railspec setup claude --install /path/to/repo` and `npx railspec setup claude-desktop --install`
+- **OpenAI Codex**: `npx railspec setup codex`
+- **Cursor**: `npx railspec setup cursor --install /path/to/repo`
+- **Any MCP Server (Guardrail Proxy)**: `npx railspec mcp --spec ./intent.yaml -- <upstream-mcp-cmd> [args...]`
+
+## CLI Quick Reference (Node.js >= 20)
+
+- `npx railspec init` — Initialize `intent.yaml`
+- `npx railspec validate --spec ./intent.yaml` — Validate IR schema
+- `npx railspec compile --spec ./intent.yaml --format vitest` (or `--format pytest`) — Generate runnable tests
+- `npx railspec drift --spec ./intent.yaml` — Check contract drift
+- `npx railspec guard --spec ./intent.yaml --tool <name> --payload '<json>'` — Evaluate a tool call deterministically

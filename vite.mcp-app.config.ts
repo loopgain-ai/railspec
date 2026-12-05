@@ -4,6 +4,9 @@ import tailwindcss from "@tailwindcss/vite";
 import { viteSingleFile } from "vite-plugin-singlefile";
 
 export default defineConfig({
+  define: {
+    __RAILSPEC_MCP_APP__: true,
+  },
   plugins: [react(), tailwindcss(), viteSingleFile()],
   build: {
     outDir: "dist-mcp-app",
