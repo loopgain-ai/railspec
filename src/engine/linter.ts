@@ -146,15 +146,27 @@ export async function lintIntent(
     return { issues: runOfflineDemoLinter(raw), mode: "demo" };
   }
 
-  if (res.status === 404) {
+  if (res.status === 404 || res.status === 405) {
     return { issues: runOfflineDemoLinter(raw), mode: "demo" };
   }
 
-  const data = (await res.json()) as {
+  let data: {
     mode?: string;
     issues?: unknown;
     error?: string;
   };
+  try {
+    data = (await res.json()) as {
+      mode?: string;
+      issues?: unknown;
+      error?: string;
+    };
+  } catch {
+    if (!res.ok) {
+      return { issues: runOfflineDemoLinter(raw), mode: "demo" };
+    }
+    throw new Error(`Invalid JSON response from LLM proxy (${res.status})`);
+  }
 
   if (!res.ok) {
     throw new Error(data.error || `LLM proxy request failed (${res.status})`);
