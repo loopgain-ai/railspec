@@ -223,15 +223,27 @@ export async function generateCounterexamples(
     return { cases: runOfflineDemoCounterexamples(graph), mode: "demo" };
   }
 
-  if (res.status === 404) {
+  if (res.status === 404 || res.status === 405) {
     return { cases: runOfflineDemoCounterexamples(graph), mode: "demo" };
   }
 
-  const data = (await res.json()) as {
+  let data: {
     mode?: string;
     cases?: unknown;
     error?: string;
   };
+  try {
+    data = (await res.json()) as {
+      mode?: string;
+      cases?: unknown;
+      error?: string;
+    };
+  } catch {
+    if (!res.ok) {
+      return { cases: runOfflineDemoCounterexamples(graph), mode: "demo" };
+    }
+    throw new Error(`Invalid JSON response from Counterexample proxy (${res.status})`);
+  }
 
   if (!res.ok) {
     throw new Error(

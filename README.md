@@ -11,6 +11,8 @@
 
 **Executable Intent Studio, deterministic MCP guardrails, and continuous drift verification backed by a single `intent.yaml` IR.**
 
+**Website:** [railspec.dev](https://railspec.dev) · **Interactive Studio (no sign-in required):** [railspec.dev/studio](https://railspec.dev/studio)
+
 English is too ambiguous, code is too brittle—and you can't trust AI agents with raw tool calls. **RailSpec** lives in the gap between the two: turn vague natural language into typed schema bindings, edge-case tests, hard runtime guardrails, and continuous contract drift checks—all stored in one diffable, Zod-validated `intent.yaml` file.
 
 ![RailSpec Studio — Phase 1 Typed NL Linter & Live intent.yaml](docs/screenshots/phase1-typed-nl.png)
@@ -49,6 +51,35 @@ From one `intent.yaml`, RailSpec compiles ready-to-use artifacts:
 
 At runtime, RailSpec enforces `invariants[]` in **pure deterministic TypeScript** (no `eval`, no LLM-in-the-loop) — including conditional rules (`when: "env == 'prod'"`), token-aware shell command rules (`command !invokes 'git push --force'` without false positives on `grep`/`echo`/commit messages), bounded regex matching (`!matches`), and portable tool scopes (`tools: ["file_write"]`, `["shell"]`) — via an MCP server, a transparent upstream MCP proxy, or `PreToolUse` agent hooks.
 
+### What an `intent.yaml` looks like
+
+```yaml
+version: "0.1"
+id: "trial-expiry-notifier"
+intent:
+  raw: "Notify active users when their trial is almost over."
+bindings:
+  - id: "bind-2"
+    phrase: "active users"
+    type: "query_filter"
+    schema_ref: "db.users.last_login_at"
+    definition: "last_login_at >= NOW() - INTERVAL '7 days' AND status = 'trial'"
+assertions:
+  - id: "edge-01"
+    scenario: "User already upgraded to a paid plan"
+    input: { status: "active_paid", last_login_at: "-2h", trial_ends_at: "+24h" }
+    expected: { action: "skip", reason: "already_paid" }
+invariants:
+  - id: "inv-01"
+    rule: "batch_size <= 500"
+    on_violation: "halt_and_alert"
+  - id: "inv-02"
+    rule: "command !invokes 'git push --force'"
+    on_violation: "block_call"
+```
+
+*(Full example: [`examples/trial-expiry-notifier.intent.yaml`](examples/trial-expiry-notifier.intent.yaml))*
+
 ---
 
 ## Common Workflows
@@ -64,75 +95,77 @@ RailSpec supports two complementary ways to organize `intent.yaml` files—you c
 
 ## Quick Start
 
-### 1. Use inside AI coding agents (Zero API Key Needed)
+Requires **Node.js ≥ 20**. Published on npm as [`railspec`](https://www.npmjs.com/package/railspec) with both the CLI (`railspec`) and MCP server (`railspec-mcp`) binaries included.
 
-When installed in **Antigravity, Claude Code, OpenAI Codex, or Cursor**, your coding agent *is* the LLM—no external `LLM_API_KEY` is required. The agent reads your real workspace schemas, resolves ambiguities and edge cases with you, persists `intent.yaml` via MCP tools, enforces `PreToolUse` guardrails, and runs Tier 1 + Tier 2 drift checks.
-
-Build the CLI, MCP server, and embedded MCP App bundle once:
+### 1. CLI & CI (`npx railspec`)
 
 ```bash
-npm install
-npm run build
+# Initialize a new intent.yaml spec in your repo
+npx railspec init
+
+# Validate schema & check for structural contract drift
+npx railspec validate --spec ./intent.yaml
+npx railspec drift --spec ./intent.yaml
+
+# Compile runnable Vitest or pytest edge-case suites
+npx railspec compile --spec ./intent.yaml --format vitest
+npx railspec compile --spec ./intent.yaml --format pytest
+
+# Evaluate a tool call deterministically
+npx railspec guard --spec ./intent.yaml \
+  --tool email.send_template \
+  --payload '{"batch_size": 650}'
 ```
 
-Then connect your agent ecosystem:
+### 2. Wire into AI coding agents (Zero API Key Needed)
 
-* **Antigravity** (embedded side-pane/sidebar RailSpec Studio via MCP Apps + `PreToolUse` hook + rules + skill):
+When installed in **Antigravity, Claude Code, Claude Desktop, OpenAI Codex, or Cursor**, your coding agent *is* the LLM—no external `LLM_API_KEY` is required. The agent reads your real workspace schemas, resolves ambiguities and edge cases with you, persists `intent.yaml` via MCP tools, enforces `PreToolUse` guardrails, and runs Tier 1 + Tier 2 drift checks.
+
+* **Antigravity** (embedded side-pane Studio via MCP Apps + `PreToolUse` hook + rules & skill):
   ```bash
-  npm run railspec -- setup antigravity --install ~/.gemini/config/plugins/railspec
+  npx railspec setup antigravity --install ~/.gemini/config/plugins/railspec
   ```
-* **Claude Code / Claude Desktop** (one-line per-project `.mcp.json`, `PreToolUse` hook, `/railspec` command & skill, or global Claude Desktop MCP config):
+* **Claude Code & Claude Desktop** (per-project `.mcp.json`, `PreToolUse` hook, `/railspec` slash command, or global Claude Desktop MCP setup):
   ```bash
-  # One-line per-project setup (Claude Desktop Code tab & Claude Code CLI):
-  npm run railspec -- setup claude --install /path/to/your/repo
-  # One-line global Claude Desktop app setup (claude_desktop_config.json):
-  npm run railspec -- setup claude-desktop --install
+  # One-line per-project setup (Claude Code CLI & Claude Desktop Code tab)
+  npx railspec setup claude --install /path/to/your/repo
+
+  # One-line global Claude Desktop app setup (claude_desktop_config.json)
+  npx railspec setup claude-desktop --install
   ```
-* **OpenAI Codex** (`.agents/skills/railspec/`, `AGENTS.md`, `integrations/codex/config.toml`):
+* **OpenAI Codex** (portable Agent Skill `.agents/skills/railspec/`, `AGENTS.md`, and MCP server config):
   ```bash
-  npm run railspec -- setup codex
+  npx railspec setup codex
   ```
-* **Cursor** (`.cursor/mcp.json`, `.cursor/rules/railspec.mdc`):
+* **Cursor** (`.cursor/mcp.json` and `.cursor/rules/railspec.mdc`):
   ```bash
-  npm run railspec -- setup cursor --install /path/to/your/repo
+  npx railspec setup cursor --install /path/to/your/repo
   ```
 
-### 2. Run the Standalone Web Studio locally
+### 3. Run as an MCP server or transparent guardrail proxy
 
 ```bash
-npm run dev
+# Run RailSpec as a standalone 5-step MCP server (with embedded MCP App Studio UI & audit log)
+npx railspec mcp --spec ./intent.yaml
+
+# Or wrap ANY existing stdio MCP server to enforce intent.yaml invariants on every upstream tools/call
+npx railspec mcp --spec ./intent.yaml -- <upstream-mcp-cmd> [args...]
 ```
 
-No API key required. The Studio boots immediately in **Offline Demo Mode** with built-in templates (`trial-expiry-notifier` and `refund-approval`), `localStorage` autosave, a live Tool-Call Guardrail Simulator, Spatial Canvas drift highlights, and `intent.yaml` import/export.
+### 4. Try or run the Interactive Studio
+
+* **Hosted (zero install, no sign-in):** Open **[railspec.dev/studio](https://railspec.dev/studio)** in your browser.
+* **Local from source:**
+  ```bash
+  git clone https://github.com/loopgain-ai/railspec.git
+  cd railspec
+  npm install
+  npm run dev
+  ```
+  No API key required. The Studio boots immediately in **Offline Demo Mode** with built-in templates (`trial-expiry-notifier` and `refund-approval`), `localStorage` autosave, a live Tool-Call Guardrail Simulator, Spatial Canvas drift highlights, and `intent.yaml` import/export.
 
 **Optional — Standalone Browser Live LLM Proxy Mode:**
 Only needed if you want arbitrary-prompt linting directly in the standalone web browser without an AI coding agent host. Copy `.env.example` to `.env` and set `LLM_API_KEY` (plus optional `LLM_BASE_URL` and `LLM_MODEL`). Your key stays strictly server-side behind `/api/llm` and is never bundled into client JavaScript.
-
-### 3. Enforce guardrails & check drift from the CLI / CI
-
-* **Validate, compile & check structural drift:**
-  ```bash
-  npm run railspec -- validate --spec ./examples/trial-expiry-notifier.intent.yaml
-  npm run railspec -- compile --spec ./examples/trial-expiry-notifier.intent.yaml --format vitest # or --format pytest
-  npm run railspec -- drift --spec ./examples/trial-expiry-notifier.intent.yaml
-  ```
-* **Evaluate a tool call deterministically:**
-  ```bash
-  npm run railspec -- guard \
-    --spec ./examples/trial-expiry-notifier.intent.yaml \
-    --tool email.send_template \
-    --payload '{"batch_size": 650}'
-  ```
-* **Run as a standalone MCP server** (all 5 steps, embedded MCP App Studio UI, guardrail evaluation, and audit log):
-  ```bash
-  node dist-mcp/guardrail-server.mjs --spec ./examples/trial-expiry-notifier.intent.yaml
-  ```
-* **Wrap any existing MCP server as a transparent guardrail proxy** (intercepts every upstream `tools/call` and blocks invariant violations before forwarding):
-  ```bash
-  node dist-mcp/guardrail-server.mjs \
-    --spec ./examples/trial-expiry-notifier.intent.yaml \
-    -- <upstream-mcp-cmd> [args...]
-  ```
 
 ---
 
