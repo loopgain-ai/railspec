@@ -89,6 +89,7 @@ test("subscribe handler validates emails, traps honeypot, and creates Resend con
   assert.deepEqual(emailPayload.to, ["alice@example.com"]);
   assert.match(emailPayload.subject, /RailSpec/);
   assert.match(emailPayload.html, /#09090b/);
+  assert.match(emailPayload.html, /https:\/\/railspec\.dev\/logo-email\.png/);
   assert.match(emailPayload.html, /railspec\.dev/);
   assert.doesNotMatch(emailPayload.html, /loopgain\.ai/i);
   assert.match(emailPayload.text, /railspec\.dev/);

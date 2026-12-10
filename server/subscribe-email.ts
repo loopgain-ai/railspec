@@ -52,9 +52,16 @@ export function buildConfirmationEmail(): ConfirmationEmailContent {
                 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
                   <tr>
                     <td style="vertical-align:middle;">
-                      <span style="display:inline-block;padding:5px 10px;border-radius:8px;background-color:#18181f;border:1px solid #3f3f46;font-family:ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace;font-size:13px;font-weight:700;letter-spacing:-0.01em;color:#ffffff;">
-                        <span style="color:#818cf8;">//</span> RailSpec
-                      </span>
+                      <table role="presentation" cellpadding="0" cellspacing="0" border="0">
+                        <tr>
+                          <td style="vertical-align:middle;padding-right:10px;">
+                            <img src="https://railspec.dev/logo-email.png" width="32" height="32" alt="RailSpec" style="display:block;width:32px;height:32px;border-radius:8px;border:0;" />
+                          </td>
+                          <td style="vertical-align:middle;font-size:16px;font-weight:700;letter-spacing:-0.02em;color:#ffffff;">
+                            RailSpec
+                          </td>
+                        </tr>
+                      </table>
                     </td>
                     <td align="right" style="vertical-align:middle;">
                       <span style="display:inline-block;padding:4px 10px;border-radius:999px;background-color:#052e22;border:1px solid #065f46;font-family:ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace;font-size:11px;font-weight:600;color:#34d399;letter-spacing:0.04em;">
