@@ -102,3 +102,7 @@ Inside Antigravity, Claude Code, Codex, and Cursor, the host coding agent suppli
 - `npm run dev` — boots immediately in **Offline Demo Mode** with `localStorage` autosave, live drift detection, and `intent.yaml` import/export.
 - **Optional Standalone Web Live LLM Mode:** Copy `.env.example` to `.env` and set `LLM_API_KEY` (stays strictly server-side behind `/api/llm`; not needed when using RailSpec inside AI coding agents).
 - `npm test` — runs end-to-end tests across YAML I/O, structural drift detection & auto-fix, server-side LLM proxy + Vercel/Cloudflare adapters, full-phase MCP server + MCP App resource, upstream MCP proxy, and Antigravity/Claude Code `PreToolUse` hooks.
+
+## Releases & Subscriber Updates
+- Whenever cutting a new RailSpec release (`vX.Y.Z`) or shipping a notable update, **always ask the user** whether it should be sent as an update email to the `RailSpec` Resend segment (never send automatically).
+- Use the shared RailSpec email layout in `server/subscribe-email.ts` (`buildReleaseUpdateEmail`) and `scripts/send-release-email.mjs` (`--preview`, `--test <email>`, `--draft`, or `--send`) so release emails match the dark RailSpec design and send from `RailSpec <updates@railspec.dev>`.
