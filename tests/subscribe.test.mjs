@@ -59,7 +59,7 @@ test("subscribe handler validates emails, traps honeypot, and creates Resend con
   );
   assert.equal(unconfigured.status, 503);
 
-  // Happy path calls POST https://api.resend.com/contacts with segment ID
+  // Happy path calls POST /contacts then sends RailSpec confirmation email from @railspec.dev
   const calls = [];
   const okFetch = async (url, init) => {
     calls.push({ url, init });
@@ -72,7 +72,8 @@ test("subscribe handler validates emails, traps honeypot, and creates Resend con
   );
   assert.equal(okRes.status, 200);
   assert.equal(okRes.body.ok, true);
-  assert.equal(calls.length, 1);
+  assert.match(String(okRes.body.message), /confirmation email/i);
+  assert.equal(calls.length, 2);
   assert.equal(calls[0].url, "https://api.resend.com/contacts");
   assert.equal(calls[0].init.method, "POST");
   assert.equal(calls[0].init.headers.Authorization, "Bearer re_live_key");
@@ -81,6 +82,39 @@ test("subscribe handler validates emails, traps honeypot, and creates Resend con
     unsubscribed: false,
     segments: [{ id: "seg_railspec" }],
   });
+  assert.equal(calls[1].url, "https://api.resend.com/emails");
+  assert.equal(calls[1].init.method, "POST");
+  const emailPayload = JSON.parse(calls[1].init.body);
+  assert.equal(emailPayload.from, "RailSpec <updates@railspec.dev>");
+  assert.deepEqual(emailPayload.to, ["alice@example.com"]);
+  assert.match(emailPayload.subject, /RailSpec/);
+  assert.match(emailPayload.html, /#09090b/);
+  assert.match(emailPayload.html, /railspec\.dev/);
+  assert.doesNotMatch(emailPayload.html, /loopgain\.ai/i);
+  assert.match(emailPayload.text, /railspec\.dev/);
+});
+
+test("subscribe handler still succeeds if confirmation email delivery fails transiently", async () => {
+  const { handleSubscribeRequest } = await loadTsModule("server/subscribe.ts");
+
+  let callIndex = 0;
+  const partialFetch = async () => {
+    callIndex += 1;
+    if (callIndex === 1) {
+      return new Response(JSON.stringify({ id: "cnt_2" }), { status: 200 });
+    }
+    return new Response(JSON.stringify({ message: "Temporary error" }), {
+      status: 500,
+    });
+  };
+
+  const res = await handleSubscribeRequest(
+    { email: "bob@example.com" },
+    { apiKey: "re_live_key", segmentId: "seg_railspec" },
+    partialFetch
+  );
+  assert.equal(res.status, 200);
+  assert.equal(res.body.ok, true);
 });
 
 test("subscribe handler adds existing Resend contact to segment on duplicate 409", async () => {
