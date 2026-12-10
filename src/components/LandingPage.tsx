@@ -1,4 +1,5 @@
 import {
+  type FormEvent,
   type KeyboardEvent,
   useCallback,
   useMemo,
@@ -1639,6 +1640,8 @@ export function LandingPage({ onOpenStudio }: LandingPageProps) {
                 <span>View on npm</span>
               </a>
             </div>
+
+            <EmailSignupForm />
           </div>
         </section>
       </main>
@@ -1720,6 +1723,146 @@ export function LandingPage({ onOpenStudio }: LandingPageProps) {
           </nav>
         </div>
       </footer>
+    </div>
+  );
+}
+
+const CLIENT_EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+
+function EmailSignupForm() {
+  const [email, setEmail] = useState("");
+  const [website, setWebsite] = useState("");
+  const [status, setStatus] = useState<"idle" | "submitting" | "success" | "error">("idle");
+  const [feedback, setFeedback] = useState("");
+
+  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const trimmed = email.trim();
+    if (!trimmed || !CLIENT_EMAIL_PATTERN.test(trimmed)) {
+      setStatus("error");
+      setFeedback("Please enter a valid email address.");
+      return;
+    }
+
+    setStatus("submitting");
+    setFeedback("");
+
+    try {
+      const response = await fetch("/api/subscribe", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email: trimmed, website }),
+      });
+
+      const data = (await response.json().catch(() => ({}))) as {
+        message?: string;
+        error?: string;
+      };
+
+      if (!response.ok) {
+        setStatus("error");
+        setFeedback(
+          data.error || "Could not complete signup right now. Please try again later."
+        );
+        return;
+      }
+
+      setStatus("success");
+      setFeedback(data.message || "You're subscribed to RailSpec updates.");
+      setEmail("");
+      setWebsite("");
+    } catch {
+      setStatus("error");
+      setFeedback("Network error. Please check your connection and try again.");
+    }
+  }
+
+  return (
+    <div
+      id="updates"
+      className="mx-auto mt-12 max-w-xl rounded-2xl border border-zinc-800/90 bg-zinc-900/50 p-6 text-left shadow-xl shadow-black/20 sm:p-7"
+    >
+      <h3 className="text-base font-semibold text-white">
+        Stay in the loop on RailSpec
+      </h3>
+      <p className="mt-1.5 text-sm text-zinc-400">
+        Get release notes, new agent integrations, and updates on upcoming
+        hosted &amp; team features.
+      </p>
+
+      <form
+        onSubmit={handleSubmit}
+        noValidate
+        className="mt-4 flex flex-col gap-2.5 sm:flex-row"
+      >
+        <label htmlFor="railspec-updates-email" className="sr-only">
+          Email address
+        </label>
+        <input
+          id="railspec-updates-email"
+          type="email"
+          name="email"
+          autoComplete="email"
+          inputMode="email"
+          required
+          value={email}
+          onChange={(e) => {
+            setEmail(e.target.value);
+            if (status === "error") {
+              setStatus("idle");
+              setFeedback("");
+            }
+          }}
+          disabled={status === "submitting"}
+          placeholder="you@company.com"
+          aria-invalid={status === "error"}
+          className="min-h-11 flex-1 rounded-xl border border-zinc-700/90 bg-zinc-950/90 px-3.5 py-2 text-sm text-zinc-100 placeholder:text-zinc-500 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/30 disabled:opacity-60"
+        />
+
+        {/* Honeypot field for bot mitigation */}
+        <label htmlFor="railspec-updates-website" className="sr-only">
+          Website
+        </label>
+        <input
+          id="railspec-updates-website"
+          type="text"
+          name="website"
+          value={website}
+          onChange={(e) => setWebsite(e.target.value)}
+          tabIndex={-1}
+          autoComplete="off"
+          aria-hidden="true"
+          className="sr-only"
+        />
+
+        <button
+          type="submit"
+          disabled={status === "submitting"}
+          className="inline-flex min-h-11 shrink-0 items-center justify-center rounded-xl bg-indigo-600 px-5 py-2.5 text-sm font-semibold text-white shadow-md shadow-indigo-950/60 hover:bg-indigo-500 disabled:cursor-not-allowed disabled:opacity-60 transition cursor-pointer"
+        >
+          {status === "submitting" ? "Subscribing…" : "Subscribe"}
+        </button>
+      </form>
+
+      {status === "success" && (
+        <p
+          role="status"
+          className="mt-3 text-xs font-medium text-emerald-400"
+        >
+          {feedback}
+        </p>
+      )}
+      {status === "error" && (
+        <p role="alert" className="mt-3 text-xs font-medium text-rose-400">
+          {feedback}
+        </p>
+      )}
+
+      <p className="mt-3 text-xs leading-relaxed text-zinc-500">
+        By subscribing, you consent to receive RailSpec release notes and
+        product updates by email. No spam, no third-party tracking, unsubscribe
+        anytime.
+      </p>
     </div>
   );
 }

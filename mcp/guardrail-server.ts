@@ -60,7 +60,7 @@ const STUDIO_APP_MIME = "text/html;profile=mcp-app";
 const UPSTREAM_REQUEST_TIMEOUT_MS = 30_000;
 const SERVER_INFO = {
   name: "railspec-mcp",
-  version: "0.1.0",
+  version: "0.1.1",
 };
 
 const STUDIO_APP_UI_META = {

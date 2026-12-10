@@ -1,6 +1,6 @@
 {
   "name": "railspec",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "RailSpec (intent.yaml IR v0.1): typed NL bindings, edge-case counterexample assertions, Vitest compilation, deterministic PreToolUse guardrails, and contract drift verification.",
   "skills": "./.agents/skills",
   "commands": "./integrations/claude-code/commands",

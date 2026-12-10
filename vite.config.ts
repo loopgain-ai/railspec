@@ -7,6 +7,10 @@ import {
   handleLlmProxyRequest,
   type LlmProxyConfig,
 } from "./server/llm-proxy";
+import {
+  handleSubscribeRequest,
+  type SubscribeConfig,
+} from "./server/subscribe";
 
 const MAX_BODY_BYTES = 128 * 1024;
 
@@ -67,7 +71,10 @@ function sendJson(
   res.end(JSON.stringify(payload));
 }
 
-function createLlmMiddleware(config: LlmProxyConfig) {
+function createLlmMiddleware(
+  config: LlmProxyConfig,
+  subscribeConfig: SubscribeConfig
+) {
   return async (
     req: IncomingMessage,
     res: ServerResponse,
@@ -76,6 +83,24 @@ function createLlmMiddleware(config: LlmProxyConfig) {
     const urlPath = (req.url ?? "").split("?")[0];
     if (urlPath === "/api/llm/status" && req.method === "GET") {
       sendJson(res, 200, getLlmProxyStatus(config));
+      return;
+    }
+
+    if (urlPath === "/api/subscribe") {
+      if (req.method !== "POST") {
+        sendJson(res, 405, { error: "Method not allowed" });
+        return;
+      }
+      try {
+        const body = await readJsonBody(req);
+        const result = await handleSubscribeRequest(body, subscribeConfig);
+        sendJson(res, result.status, result.body);
+      } catch (err) {
+        const status = err instanceof HttpBodyError ? err.statusCode : 400;
+        sendJson(res, status, {
+          error: err instanceof Error ? err.message : "Invalid request",
+        });
+      }
       return;
     }
 
@@ -102,8 +127,11 @@ function createLlmMiddleware(config: LlmProxyConfig) {
   };
 }
 
-function llmProxyPlugin(config: LlmProxyConfig): Plugin {
-  const middleware = createLlmMiddleware(config);
+function llmProxyPlugin(
+  config: LlmProxyConfig,
+  subscribeConfig: SubscribeConfig
+): Plugin {
+  const middleware = createLlmMiddleware(config, subscribeConfig);
   return {
     name: "railspec-llm-proxy",
     configureServer(server) {
@@ -122,11 +150,15 @@ export default defineConfig(({ mode }) => {
     baseUrl: env.LLM_BASE_URL,
     model: env.LLM_MODEL,
   };
+  const subscribeConfig: SubscribeConfig = {
+    apiKey: env.RESEND_API_KEY,
+    segmentId: env.RESEND_SEGMENT_ID ?? env.RESEND_AUDIENCE_ID,
+  };
 
   return {
     define: {
       __RAILSPEC_MCP_APP__: false,
     },
-    plugins: [react(), tailwindcss(), llmProxyPlugin(proxyConfig)],
+    plugins: [react(), tailwindcss(), llmProxyPlugin(proxyConfig, subscribeConfig)],
   };
 });
