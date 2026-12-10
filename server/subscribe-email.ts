@@ -1,30 +1,117 @@
 export const DEFAULT_FROM_EMAIL = "RailSpec <updates@railspec.dev>";
 
-export interface ConfirmationEmailContent {
+export interface EmailContent {
   subject: string;
   html: string;
   text: string;
 }
 
-export function buildConfirmationEmail(): ConfirmationEmailContent {
-  const subject = "You're subscribed to RailSpec updates";
+export type ConfirmationEmailContent = EmailContent;
+
+export interface EmailHighlight {
+  title: string;
+  detail: string;
+}
+
+export interface RailSpecEmailLayoutOptions {
+  subject: string;
+  badgeText: string;
+  heading: string;
+  introText: string;
+  introHtml?: string;
+  sectionLabel: string;
+  highlights: EmailHighlight[];
+  ctaLabel: string;
+  ctaUrl: string;
+  includeBroadcastUnsubscribe?: boolean;
+}
+
+export interface ReleaseUpdateEmailInput {
+  version: string;
+  headline?: string;
+  summary: string;
+  highlights: EmailHighlight[];
+  releaseUrl?: string;
+  ctaLabel?: string;
+  isBroadcast?: boolean;
+}
+
+const BULLET_COLORS = ["#38bdf8", "#a78bfa", "#34d399"] as const;
+
+export function escapeHtml(value: string): string {
+  return value
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+function sanitizeHref(url: string): string {
+  const trimmed = url.trim();
+  if (/^https?:\/\//i.test(trimmed)) {
+    return escapeHtml(trimmed);
+  }
+  return "https://railspec.dev";
+}
+
+export function buildRailSpecEmailLayout(
+  options: RailSpecEmailLayoutOptions
+): EmailContent {
+  const {
+    subject,
+    badgeText,
+    heading,
+    introText,
+    introHtml,
+    sectionLabel,
+    highlights,
+    ctaLabel,
+    ctaUrl,
+    includeBroadcastUnsubscribe = false,
+  } = options;
+
+  const safeCtaUrl = sanitizeHref(ctaUrl);
+
+  const highlightRowsHtml = highlights
+    .map((item, idx) => {
+      const color = BULLET_COLORS[idx % BULLET_COLORS.length];
+      const bottomPad = idx === highlights.length - 1 ? 0 : 10;
+      const detailHtml = item.detail
+        ? ` — ${escapeHtml(item.detail)}`
+        : "";
+      return `                        <tr>
+                          <td width="16" valign="top" style="padding:4px 0;color:${color};font-size:14px;line-height:1;">&#9679;</td>
+                          <td style="padding:2px 0 ${bottomPad}px 4px;font-size:13px;line-height:1.5;color:#d4d4d8;">
+                            <strong style="color:#ffffff;">${escapeHtml(item.title)}</strong>${detailHtml}
+                          </td>
+                        </tr>`;
+    })
+    .join("\n");
+
+  const footerHtml = includeBroadcastUnsubscribe
+    ? `You received this update because you subscribed on railspec.dev. No spam, no third-party tracking. <a href="{{{RESEND_UNSUBSCRIBE_URL}}}" style="color:#a1a1aa;text-decoration:underline;">Unsubscribe</a>.`
+    : `You received this confirmation because you subscribed to RailSpec updates on railspec.dev. No spam, no third-party tracking, and you can unsubscribe anytime from any future update.`;
+
+  const footerText = includeBroadcastUnsubscribe
+    ? "You received this update because you subscribed on railspec.dev.\nUnsubscribe: {{{RESEND_UNSUBSCRIBE_URL}}}\nRailSpec · https://railspec.dev"
+    : "You received this confirmation because you subscribed on railspec.dev.\nNo spam, no third-party tracking, unsubscribe anytime from any future update.\nRailSpec · https://railspec.dev";
 
   const text = [
-    "You're subscribed to RailSpec updates.",
+    heading,
     "",
-    "Thanks for signing up on railspec.dev. You'll receive:",
-    "- Release notes & CLI/MCP updates for RailSpec and intent.yaml",
-    "- New coding-agent integrations (Antigravity, Claude Code, Codex, Cursor)",
-    "- Updates on upcoming hosted & team features",
+    introText,
     "",
-    "Launch RailSpec Studio: https://railspec.dev",
+    ...highlights.map((item) =>
+      item.detail ? `- ${item.title} — ${item.detail}` : `- ${item.title}`
+    ),
+    "",
+    `${ctaLabel}: ${ctaUrl}`,
     "GitHub: https://github.com/loopgain-ai/railspec",
     "npm: https://www.npmjs.com/package/railspec",
     "",
     "---",
-    "You received this confirmation because you subscribed on railspec.dev.",
-    "No spam, no third-party tracking, unsubscribe anytime from any future update.",
-    "RailSpec · https://railspec.dev",
+    footerText,
   ].join("\n");
 
   const html = `<!doctype html>
@@ -34,7 +121,7 @@ export function buildConfirmationEmail(): ConfirmationEmailContent {
     <meta name="viewport" content="width=device-width,initial-scale=1" />
     <meta name="color-scheme" content="dark" />
     <meta name="supported-color-schemes" content="dark" />
-    <title>${subject}</title>
+    <title>${escapeHtml(subject)}</title>
   </head>
   <body style="margin:0;padding:0;background-color:#09090b;color:#f4f4f5;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;-webkit-font-smoothing:antialiased;">
     <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background-color:#09090b;padding:32px 16px;">
@@ -65,7 +152,7 @@ export function buildConfirmationEmail(): ConfirmationEmailContent {
                     </td>
                     <td align="right" style="vertical-align:middle;">
                       <span style="display:inline-block;padding:4px 10px;border-radius:999px;background-color:#052e22;border:1px solid #065f46;font-family:ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace;font-size:11px;font-weight:600;color:#34d399;letter-spacing:0.04em;">
-                        CONFIRMED
+                        ${escapeHtml(badgeText)}
                       </span>
                     </td>
                   </tr>
@@ -77,10 +164,10 @@ export function buildConfirmationEmail(): ConfirmationEmailContent {
             <tr>
               <td style="padding:24px 32px 0 32px;">
                 <h1 style="margin:0;font-size:22px;line-height:1.3;font-weight:700;letter-spacing:-0.02em;color:#ffffff;">
-                  You're subscribed to RailSpec updates
+                  ${escapeHtml(heading)}
                 </h1>
                 <p style="margin:12px 0 0 0;font-size:15px;line-height:1.6;color:#a1a1aa;">
-                  Thanks for signing up on <a href="https://railspec.dev" style="color:#a5b4fc;text-decoration:none;">railspec.dev</a>. You'll only hear from us when there's something genuinely worth shipping.
+                  ${introHtml ?? escapeHtml(introText)}
                 </p>
               </td>
             </tr>
@@ -91,30 +178,13 @@ export function buildConfirmationEmail(): ConfirmationEmailContent {
                 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background-color:#09090b;border:1px solid #27272a;border-radius:12px;">
                   <tr>
                     <td style="padding:14px 18px;border-bottom:1px solid #1f1f24;font-family:ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace;font-size:11px;color:#71717a;letter-spacing:0.04em;">
-                      intent.yaml · WHAT YOU'LL RECEIVE
+                      ${escapeHtml(sectionLabel)}
                     </td>
                   </tr>
                   <tr>
                     <td style="padding:14px 18px;">
                       <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
-                        <tr>
-                          <td width="16" valign="top" style="padding:4px 0;color:#38bdf8;font-size:14px;line-height:1;">&#9679;</td>
-                          <td style="padding:2px 0 10px 4px;font-size:13px;line-height:1.5;color:#d4d4d8;">
-                            <strong style="color:#ffffff;">Release notes &amp; CLI updates</strong> — new <code style="font-family:ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace;color:#a5b4fc;">railspec</code> versions, MCP tools, and IR improvements.
-                          </td>
-                        </tr>
-                        <tr>
-                          <td width="16" valign="top" style="padding:4px 0;color:#a78bfa;font-size:14px;line-height:1;">&#9679;</td>
-                          <td style="padding:2px 0 10px 4px;font-size:13px;line-height:1.5;color:#d4d4d8;">
-                            <strong style="color:#ffffff;">Agent integrations</strong> — updates for Antigravity, Claude Code, Codex, and Cursor workflows.
-                          </td>
-                        </tr>
-                        <tr>
-                          <td width="16" valign="top" style="padding:4px 0;color:#34d399;font-size:14px;line-height:1;">&#9679;</td>
-                          <td style="padding:2px 0 0 4px;font-size:13px;line-height:1.5;color:#d4d4d8;">
-                            <strong style="color:#ffffff;">Hosted &amp; team features</strong> — early updates as shared specs and team guardrails roll out.
-                          </td>
-                        </tr>
+${highlightRowsHtml}
                       </table>
                     </td>
                   </tr>
@@ -128,8 +198,8 @@ export function buildConfirmationEmail(): ConfirmationEmailContent {
                 <table role="presentation" cellpadding="0" cellspacing="0" border="0">
                   <tr>
                     <td style="border-radius:10px;background-color:#4f46e5;">
-                      <a href="https://railspec.dev" style="display:inline-block;padding:12px 20px;font-size:14px;font-weight:600;color:#ffffff;text-decoration:none;border-radius:10px;">
-                        Launch RailSpec Studio &rarr;
+                      <a href="${safeCtaUrl}" style="display:inline-block;padding:12px 20px;font-size:14px;font-weight:600;color:#ffffff;text-decoration:none;border-radius:10px;">
+                        ${escapeHtml(ctaLabel)} &rarr;
                       </a>
                     </td>
                   </tr>
@@ -151,7 +221,7 @@ export function buildConfirmationEmail(): ConfirmationEmailContent {
             <!-- Footer -->
             <tr>
               <td style="padding:18px 32px;background-color:#0c0c10;border-top:1px solid #1f1f24;font-size:12px;line-height:1.55;color:#71717a;">
-                You received this confirmation because you subscribed to RailSpec updates on railspec.dev. No spam, no third-party tracking, and you can unsubscribe anytime from any future update.
+                ${footerHtml}
               </td>
             </tr>
           </table>
@@ -162,4 +232,62 @@ export function buildConfirmationEmail(): ConfirmationEmailContent {
 </html>`;
 
   return { subject, html, text };
+}
+
+export function buildConfirmationEmail(): ConfirmationEmailContent {
+  return buildRailSpecEmailLayout({
+    subject: "You're subscribed to RailSpec updates",
+    badgeText: "CONFIRMED",
+    heading: "You're subscribed to RailSpec updates",
+    introText:
+      "Thanks for signing up on railspec.dev. You'll only hear from us when there's something genuinely worth shipping.",
+    introHtml:
+      'Thanks for signing up on <a href="https://railspec.dev" style="color:#a5b4fc;text-decoration:none;">railspec.dev</a>. You\'ll only hear from us when there\'s something genuinely worth shipping.',
+    sectionLabel: "intent.yaml · WHAT YOU'LL RECEIVE",
+    highlights: [
+      {
+        title: "Release notes & CLI updates",
+        detail: "new railspec versions, MCP tools, and IR improvements.",
+      },
+      {
+        title: "Agent integrations",
+        detail:
+          "updates for Antigravity, Claude Code, Codex, and Cursor workflows.",
+      },
+      {
+        title: "Hosted & team features",
+        detail:
+          "early updates as shared specs and team guardrails roll out.",
+      },
+    ],
+    ctaLabel: "Launch RailSpec Studio",
+    ctaUrl: "https://railspec.dev",
+    includeBroadcastUnsubscribe: false,
+  });
+}
+
+export function buildReleaseUpdateEmail(
+  input: ReleaseUpdateEmailInput
+): EmailContent {
+  const normalizedVersion = input.version.startsWith("v")
+    ? input.version
+    : `v${input.version}`;
+  const heading = input.headline?.trim() || `RailSpec ${normalizedVersion} is out`;
+  const releaseUrl =
+    input.releaseUrl?.trim() ||
+    `https://github.com/loopgain-ai/railspec/releases/tag/${normalizedVersion}`;
+  const ctaLabel =
+    input.ctaLabel?.trim() || `Read the ${normalizedVersion} release notes`;
+
+  return buildRailSpecEmailLayout({
+    subject: heading,
+    badgeText: `RELEASE ${normalizedVersion.toUpperCase()}`,
+    heading,
+    introText: input.summary,
+    sectionLabel: `intent.yaml · WHAT'S NEW IN ${normalizedVersion}`,
+    highlights: input.highlights,
+    ctaLabel,
+    ctaUrl: releaseUrl,
+    includeBroadcastUnsubscribe: input.isBroadcast ?? true,
+  });
 }

@@ -223,3 +223,37 @@ test("Cloudflare Pages Function functions/api/subscribe.ts delegates to handleFe
   });
   assert.equal(res.status, 405);
 });
+
+test("buildReleaseUpdateEmail reuses the RailSpec layout with broadcast unsubscribe and HTML escaping", async () => {
+  const { buildReleaseUpdateEmail } = await loadTsModule(
+    "server/subscribe-email.ts"
+  );
+
+  const broadcast = buildReleaseUpdateEmail({
+    version: "0.1.2",
+    summary: "Faster drift checks & <safe> escaping.",
+    highlights: [
+      { title: "Drift engine", detail: "2x faster structural checks." },
+      { title: "Guardrails", detail: "New token-aware shell rules." },
+    ],
+  });
+
+  assert.equal(broadcast.subject, "RailSpec v0.1.2 is out");
+  assert.match(broadcast.html, /https:\/\/railspec\.dev\/logo-email\.png/);
+  assert.match(broadcast.html, /RELEASE V0\.1\.2/);
+  assert.match(broadcast.html, /&lt;safe&gt;/);
+  assert.match(broadcast.html, /\{\{\{RESEND_UNSUBSCRIBE_URL\}\}\}/);
+  assert.match(
+    broadcast.html,
+    /https:\/\/github\.com\/loopgain-ai\/railspec\/releases\/tag\/v0\.1\.2/
+  );
+  assert.doesNotMatch(broadcast.html, /loopgain\.ai/i);
+
+  const preview = buildReleaseUpdateEmail({
+    version: "v0.1.2",
+    summary: "Preview summary.",
+    highlights: [{ title: "Item", detail: "Detail" }],
+    isBroadcast: false,
+  });
+  assert.doesNotMatch(preview.html, /\{\{\{RESEND_UNSUBSCRIBE_URL\}\}\}/);
+});
