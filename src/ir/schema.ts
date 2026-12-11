@@ -189,3 +189,12 @@ export const WorkspaceSpecEntrySchema = z.object({
 });
 
 export type WorkspaceSpecEntry = z.infer<typeof WorkspaceSpecEntrySchema>;
+
+export const RecentWorkspaceEntrySchema = z.object({
+  workspaceRoot: z.string(),
+  name: z.string(),
+  specPath: z.string().nullable(),
+  active: z.boolean(),
+});
+
+export type RecentWorkspaceEntry = z.infer<typeof RecentWorkspaceEntrySchema>;

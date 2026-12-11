@@ -755,6 +755,40 @@ export default function App({ onBackToHome, initialPhase }: AppProps = {}) {
           <div className="flex flex-wrap items-center gap-2">
             {isRealProjectMode ? (
               <>
+                {!mcp.canSendMessage &&
+                  mcp.recentWorkspaces.length > 1 &&
+                  mcp.canCallServerTools && (
+                    <select
+                      value={mcp.workspaceRoot ?? ""}
+                      onChange={async (e) => {
+                        const nextRoot = e.target.value;
+                        const target = mcp.recentWorkspaces.find(
+                          (w) => w.workspaceRoot === nextRoot
+                        );
+                        if (!target?.specPath) return;
+                        const ok = await mcp.switchSpec(target.specPath);
+                        if (ok) {
+                          setNotice({
+                            kind: "info",
+                            text: `Switched project to ${target.name}.`,
+                          });
+                        }
+                      }}
+                      aria-label="Switch project"
+                      title="Switch project"
+                      className="text-xs px-2.5 py-1.5 rounded-md bg-zinc-900 border border-zinc-700 hover:border-indigo-400 text-zinc-200 font-mono max-w-[180px]"
+                    >
+                      {mcp.recentWorkspaces.map((w) => (
+                        <option
+                          key={w.workspaceRoot}
+                          value={w.workspaceRoot}
+                          disabled={!w.specPath && !w.active}
+                        >
+                          {w.name}
+                        </option>
+                      ))}
+                    </select>
+                  )}
                 {mcp.availableSpecs.length > 0 && mcp.canCallServerTools && (
                   <select
                     value={mcp.specPath ?? ""}
@@ -773,15 +807,10 @@ export default function App({ onBackToHome, initialPhase }: AppProps = {}) {
                     className="text-xs px-2.5 py-1.5 rounded-md bg-zinc-900 border border-zinc-700 hover:border-indigo-400 text-zinc-200 font-mono max-w-[280px]"
                   >
                     {!mcp.specPath && (
-                      <option value="">
-                        {mcp.workspaceRoot
-                          ? `[${mcp.workspaceRoot.split("/").pop()}] (no intent.yaml)`
-                          : "(no active spec)"}
-                      </option>
+                      <option value="">(no intent.yaml)</option>
                     )}
                     {mcp.availableSpecs.map((s) => (
                       <option key={s.path} value={s.path}>
-                        {s.workspace ? `[${s.workspace}] ` : ""}
                         {s.relativePath}
                       </option>
                     ))}
