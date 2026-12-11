@@ -25,16 +25,67 @@ function normalizeRuleKey(rule: string): string {
     .replace(/"([^"]*)"/g, "'$1'");
 }
 
-const FALLBACK_PRESETS: Omit<Invariant, "id">[] = [
-  { rule: "command !invokes 'rm -rf'", on_violation: "block_call" },
-  { rule: "tool != 'db.drop_table'", on_violation: "block_call" },
-  { rule: "batch_size <= 500", on_violation: "halt_and_alert" },
+const UNIVERSAL_BASELINE_GUARDRAILS: SuggestedInvariant[] = [
+  {
+    label: "Block recursive forced deletes (rm -rf)",
+    rule: "command !invokes 'rm -rf'",
+    on_violation: "block_call",
+    tools: ["shell"],
+    recommended: true,
+    rationale:
+      "Universal baseline: prevents accidental recursive deletion while allowing read-only references (e.g. grep).",
+    test_tool: "run_command",
+    test_payload: { command: "rm -rf dist" },
+  },
+  {
+    label: "Block force-pushing Git history (git push --force)",
+    rule: "command !invokes 'git push --force'",
+    on_violation: "block_call",
+    tools: ["shell"],
+    recommended: true,
+    rationale:
+      "Universal baseline: prevents overwriting shared remote Git history.",
+    test_tool: "run_command",
+    test_payload: { command: "git push --force origin main" },
+  },
+  {
+    label: "Block bypassing Git commit hooks (git commit --no-verify)",
+    rule: "command !invokes 'git commit --no-verify'",
+    on_violation: "block_call",
+    tools: ["shell"],
+    recommended: true,
+    rationale:
+      "Universal baseline: ensures pre-commit lint, test, and secret-scan hooks are never silently skipped.",
+    test_tool: "run_command",
+    test_payload: { command: "git commit --no-verify -m 'wip'" },
+  },
+  {
+    label: "Require approval before destructive Git reset (git reset --hard)",
+    rule: "command !invokes 'git reset --hard'",
+    on_violation: "require_approval",
+    tools: ["shell"],
+    recommended: true,
+    rationale:
+      "Universal baseline: prevents discarding uncommitted local work without explicit approval.",
+    test_tool: "run_command",
+    test_payload: { command: "git reset --hard HEAD~1" },
+  },
+  {
+    label: "Require approval before editing .env files",
+    rule: "path !endsWith '.env'",
+    on_violation: "require_approval",
+    tools: ["file_write"],
+    recommended: true,
+    rationale:
+      "Universal baseline: protects local secrets and environment credentials from unintended edits.",
+    test_tool: "write_file",
+    test_payload: { path: ".env", content: "API_KEY=..." },
+  },
 ];
 
 export function GuardrailPanel({
   invariants,
   suggestedInvariants = [],
-  isRealProjectMode = false,
   onInvariantsChange,
   onDelegateToHostAgent,
   onAskAgentAboutGuardrail,
@@ -94,22 +145,63 @@ export function GuardrailPanel({
     );
   }
 
-  // Deduplicate suggestions by normalized rule and keep pending ones above already-added ones
-  const dedupedSuggestions = (() => {
+  function addMultipleInvariants(items: SuggestedInvariant[]) {
+    const existingKeys = new Set(
+      invariants.map((inv) => normalizeRuleKey(inv.rule))
+    );
+    let nextNum =
+      invariants.reduce((max, inv) => {
+        const m = inv.id.match(/^inv-(\d+)$/);
+        return m ? Math.max(max, Number(m[1])) : max;
+      }, 0) + 1;
+    const toAdd: Invariant[] = [];
+    for (const s of items) {
+      const trimmed = s.rule.trim();
+      if (!trimmed) continue;
+      const key = normalizeRuleKey(trimmed);
+      if (existingKeys.has(key)) continue;
+      existingKeys.add(key);
+      const cleanTools = s.tools?.map((t) => t.trim()).filter(Boolean);
+      const cleanWhen = s.when?.trim();
+      toAdd.push({
+        id: `inv-${String(nextNum).padStart(2, "0")}`,
+        ...(cleanWhen ? { when: cleanWhen } : {}),
+        rule: trimmed,
+        on_violation: s.on_violation,
+        ...(s.required ? { required: true } : {}),
+        ...(cleanTools && cleanTools.length > 0 ? { tools: cleanTools } : {}),
+      });
+      nextNum += 1;
+    }
+    if (toAdd.length > 0) {
+      onInvariantsChange([...invariants, ...toAdd]);
+    }
+  }
+
+  // Merge project-specific suggestions with universal baseline guardrails, deduplicated by normalized rule
+  const { dedupedSuggestions, pendingSuggestions, pendingRecommended } = (() => {
     const seen = new Set<string>();
-    const pending: SuggestedInvariant[] = [];
-    const added: SuggestedInvariant[] = [];
+    const pending: Array<SuggestedInvariant & { isBaseline?: boolean }> = [];
+    const added: Array<SuggestedInvariant & { isBaseline?: boolean }> = [];
     const activeRuleKeys = new Set(
       invariants.map((inv) => normalizeRuleKey(inv.rule))
     );
-    for (const s of suggestedInvariants) {
+    const combined: Array<SuggestedInvariant & { isBaseline?: boolean }> = [
+      ...suggestedInvariants.map((s) => ({ ...s, isBaseline: false })),
+      ...UNIVERSAL_BASELINE_GUARDRAILS.map((s) => ({ ...s, isBaseline: true })),
+    ];
+    for (const s of combined) {
       const key = normalizeRuleKey(s.rule);
       if (seen.has(key)) continue;
       seen.add(key);
       if (activeRuleKeys.has(key)) added.push(s);
       else pending.push(s);
     }
-    return [...pending, ...added];
+    return {
+      dedupedSuggestions: [...pending, ...added],
+      pendingSuggestions: pending,
+      pendingRecommended: pending.filter((s) => s.recommended),
+    };
   })();
 
   function testSuggestedInSimulator(s: SuggestedInvariant) {
@@ -157,14 +249,36 @@ export function GuardrailPanel({
               eval, no LLM in the loop).
             </p>
           </div>
-          {onDelegateToHostAgent && (
-            <button
-              onClick={onDelegateToHostAgent}
-              className="text-xs px-3 py-1.5 rounded bg-rose-600 hover:bg-rose-500 font-medium text-white"
-            >
-              Ask Agent to Suggest Guardrails (No API Key)
-            </button>
-          )}
+          <div className="flex flex-wrap gap-2">
+            {pendingRecommended.length > 0 && (
+              <button
+                type="button"
+                onClick={() => addMultipleInvariants(pendingRecommended)}
+                className="text-xs px-3 py-1.5 rounded bg-emerald-600 hover:bg-emerald-500 font-medium text-white transition"
+                title="Add all recommended guardrails to intent.yaml"
+              >
+                ✓ Accept All Recommended ({pendingRecommended.length})
+              </button>
+            )}
+            {pendingSuggestions.length > pendingRecommended.length && (
+              <button
+                type="button"
+                onClick={() => addMultipleInvariants(pendingSuggestions)}
+                className="text-xs px-3 py-1.5 rounded bg-zinc-800 hover:bg-zinc-700 font-medium text-zinc-200 transition"
+                title="Add all suggested guardrails (including optional ones) to intent.yaml"
+              >
+                ✓ Accept All ({pendingSuggestions.length})
+              </button>
+            )}
+            {onDelegateToHostAgent && (
+              <button
+                onClick={onDelegateToHostAgent}
+                className="text-xs px-3 py-1.5 rounded bg-rose-600 hover:bg-rose-500 font-medium text-white"
+              >
+                Ask Agent to Suggest Guardrails
+              </button>
+            )}
+          </div>
         </div>
 
         {/* Host-Agent Suggested Guardrails */}
@@ -189,8 +303,13 @@ export function GuardrailPanel({
                       <span className="text-xs font-semibold text-zinc-200">
                         {s.label}
                       </span>
+                      {s.isBaseline && (
+                        <span className="text-[10px] font-medium px-1.5 py-0.5 rounded bg-zinc-800 border border-zinc-700 text-zinc-400">
+                          Baseline
+                        </span>
+                      )}
                       {s.recommended && (
-                        <span className="text-[10px] font-medium px-1.5 py-0.5 rounded bg-indigo-500/20 text-indigo-300">
+                        <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-400">
                           Recommended
                         </span>
                       )}
@@ -292,19 +411,6 @@ export function GuardrailPanel({
                 </div>
               );
             })}
-          </div>
-        ) : !isRealProjectMode ? (
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="text-[11px] text-zinc-500">Examples:</span>
-            {FALLBACK_PRESETS.map((p, i) => (
-              <button
-                key={i}
-                onClick={() => addInvariant(p.rule, p.on_violation)}
-                className="text-xs px-2.5 py-1 rounded bg-zinc-950 border border-zinc-800 hover:border-rose-500/60 text-zinc-300 font-mono"
-              >
-                + {p.rule}
-              </button>
-            ))}
           </div>
         ) : null}
 

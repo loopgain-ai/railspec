@@ -22,7 +22,11 @@ import {
   parseIntentYaml,
   saveGraphToStorage,
 } from "./ir/io";
-import { getLlmProxyStatus, lintIntent } from "./engine/linter";
+import {
+  getLlmProxyStatus,
+  lintIntent,
+  sortLintSuggestions,
+} from "./engine/linter";
 import {
   compileToAgentMarkdown,
   compileToPytest,
@@ -364,7 +368,7 @@ export default function App({ onBackToHome, initialPhase }: AppProps = {}) {
       ok
         ? {
             kind: "info",
-            text: "Asked host agent to lint ambiguities against workspace schemas (no API key needed).",
+            text: "Asked host agent to lint ambiguities against workspace schemas.",
           }
         : { kind: "error", text: "Host declined sending a message." }
     );
@@ -376,7 +380,7 @@ export default function App({ onBackToHome, initialPhase }: AppProps = {}) {
       ok
         ? {
             kind: "info",
-            text: "Asked host agent to probe edge-case counterexamples (no API key needed).",
+            text: "Asked host agent to probe edge-case counterexamples.",
           }
         : { kind: "error", text: "Host declined sending a message." }
     );
@@ -702,7 +706,7 @@ export default function App({ onBackToHome, initialPhase }: AppProps = {}) {
               </span>
               {mcp.isConnected ? (
                 <span className="text-[10px] font-mono px-2 py-0.5 rounded-full border bg-indigo-500/15 border-indigo-500/40 text-indigo-300">
-                  Host Agent Connected (No API Key)
+                  Host Agent Connected
                 </span>
               ) : (
                 proxyStatus && (
@@ -1099,7 +1103,7 @@ export default function App({ onBackToHome, initialPhase }: AppProps = {}) {
                           onClick={handleHostLint}
                           className="text-xs px-3 py-1 rounded bg-indigo-600 hover:bg-indigo-500 font-medium text-white"
                         >
-                          Lint with Host Agent (No API Key)
+                          Lint with Host Agent
                         </button>
                       )}
                       {!isRealProjectMode && (
@@ -1147,30 +1151,57 @@ export default function App({ onBackToHome, initialPhase }: AppProps = {}) {
                       </button>
                     </div>
                     <div className="space-y-2">
-                      {activeIssue.suggestions.map((s, i) => (
-                        <button
-                          key={i}
-                          onClick={() =>
-                            applyBinding(
-                              activeIssue,
-                              s.type,
-                              s.definition,
-                              s.schema_ref
-                            )
-                          }
-                          className="w-full text-left p-2.5 rounded-lg bg-zinc-950 border border-zinc-800 hover:border-indigo-500"
-                        >
-                          <div className="flex justify-between text-xs font-medium">
-                            <span>{s.label}</span>
-                            <span className="font-mono text-indigo-400">
-                              {s.type}
-                            </span>
-                          </div>
-                          <code className="text-xs text-zinc-400">
-                            {s.definition}
-                          </code>
-                        </button>
-                      ))}
+                      {sortLintSuggestions(activeIssue.suggestions).map(
+                        (s, i) => {
+                          const isRecommended =
+                            Boolean(s.recommended) ||
+                            /\(recommended\)/i.test(s.label);
+                          const cleanLabel = s.label
+                            .replace(/\s*\(recommended\)\s*/gi, " ")
+                            .trim();
+                          return (
+                            <button
+                              key={i}
+                              onClick={() =>
+                                applyBinding(
+                                  activeIssue,
+                                  s.type,
+                                  s.definition,
+                                  s.schema_ref
+                                )
+                              }
+                              title={s.rationale}
+                              className={`w-full text-left p-2.5 rounded-lg bg-zinc-950 border transition ${
+                                isRecommended
+                                  ? "border-emerald-500/50 hover:border-emerald-400"
+                                  : "border-zinc-800 hover:border-indigo-500"
+                              }`}
+                            >
+                              <div className="flex justify-between gap-2 text-xs font-medium">
+                                <span>
+                                  {cleanLabel}
+                                  {isRecommended && (
+                                    <span className="ml-1.5 px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-400 font-semibold">
+                                      (Recommended)
+                                    </span>
+                                  )}
+                                </span>
+                                <span className="font-mono text-indigo-400 shrink-0">
+                                  {s.type}
+                                </span>
+                              </div>
+                              <code className="text-xs text-zinc-400">
+                                {s.definition}
+                              </code>
+                              {s.rationale && (
+                                <p className="text-[11px] text-zinc-500 mt-1">
+                                  {s.rationale}
+                                </p>
+                              )}
+                            </button>
+                          );
+                        }
+                      )}
                     </div>
                     <div className="flex gap-2">
                       <input
@@ -1283,7 +1314,7 @@ export default function App({ onBackToHome, initialPhase }: AppProps = {}) {
                         if (ok) {
                           setNotice({
                             kind: "info",
-                            text: "Asked host agent to suggest tailored guardrails (no API key needed).",
+                            text: "Asked host agent to suggest tailored guardrails.",
                           });
                         }
                       }

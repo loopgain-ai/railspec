@@ -1121,9 +1121,16 @@ test("shared MCP server isolates pushed lint issues and workspace specs across c
             reason: "Escalation target and SLA unspecified",
             suggestions: [
               {
+                label: "Queue for callback review",
+                type: "action",
+                definition: "enqueue_triage_callback = true",
+              },
+              {
                 label: "Transfer before LLM (< 1s)",
                 type: "action",
                 definition: "bypass_llm = true AND transfer_to = '911_or_triage'",
+                recommended: true,
+                rationale: "Avoids LLM latency on safety-critical calls",
               },
             ],
           },
@@ -1143,6 +1150,18 @@ test("shared MCP server isolates pushed lint issues and workspace specs across c
     });
     assert.equal(openB.result.structuredContent.graph.id, "project-b-spec");
     assert.equal(openB.result.structuredContent.issues.length, 2);
+    assert.equal(
+      openB.result.structuredContent.issues[0].suggestions[0].label,
+      "Transfer before LLM (< 1s)"
+    );
+    assert.equal(
+      openB.result.structuredContent.issues[0].suggestions[0].recommended,
+      true
+    );
+    assert.equal(
+      openB.result.structuredContent.issues[0].suggestions[0].rationale,
+      "Avoids LLM latency on safety-critical calls"
+    );
 
     // Workspace A's open Studio pane polls intent_read for specA (simulating the 2.5s interval)
     const pollA = await client.send("tools/call", {

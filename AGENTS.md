@@ -18,7 +18,7 @@ Claude Code, OpenAI Codex, and Cursor).
   `guardrail_get_audit_log`) or the `railspec` CLI (`npm run railspec --
   validate|compile|drift|guard|hook`).
 - **Pre-flight & post-flight contract loop:** Follow the `railspec` skill: bind
-  ambiguous terms first, resolve 3–5 concrete edge cases into `assertions[]`,
+  ambiguous terms first, resolve all required concrete edge cases into `assertions[]`,
   compile runnable tests, enforce hard `invariants[]`, and run
   `intent_check_drift` / `railspec drift` before finishing.
 - **Hard guardrails:** Never bypass `invariants[]` in `intent.yaml`. All tool
