@@ -1,0 +1,223 @@
+version: '0.1'
+id: teams-control-plane-foundation
+intent:
+  raw: >-
+    Provide simple three-role org access with free stakeholder reviewers, authenticate developers
+    via browser device login and CI via scoped tokens, isolate multi-tenant org data with per-org
+    Ed25519 keys, and downgrade gracefully without breaking local guardrails.
+  schema_context: |-
+    // src/ir/schema.ts
+    export const IntentGraphSchema = z.object({
+      version: z.literal("0.1"),
+      id: z.string(),
+      intent: z.object({ raw: z.string() }),
+      bindings: z.array(BindingSchema),
+      assertions: z.array(AssertionSchema),
+      invariants: z.array(InvariantSchema),
+    });
+
+    // cli/intent-cli.ts
+    function parseFlags(args: string[]): {
+      flags: Record<string, string | boolean>;
+      positional: string[];
+    };
+
+    // server/llm-proxy.ts
+    export function validateUpstreamBaseUrl(rawUrl: string): string;
+
+    // src/engine/drift.ts
+    export function detectGraphDrift(
+      graph: IntentGraph,
+      options?: DriftCheckOptions
+    ): DriftReport;
+
+    // src/runtime/guardrail.ts
+    export class GuardrailEngine {
+      evaluate(call: ToolCall): GuardrailDecision;
+    }
+
+    // Control Plane Entities (Postgres w/ RLS)
+    interface OrgRecord {
+      id: string;
+      slug: string;
+      plan: "free" | "teams_base" | "teams_plus";
+      stripe_customer_id?: string;
+      ed25519_public_key: string;
+      ed25519_private_key_enc: string; // KMS encrypted
+    }
+
+    interface MembershipRecord {
+      org_id: string;
+      user_id: string;
+      role: "admin" | "member" | "reviewer";
+    }
+
+    interface ApiTokenRecord {
+      id: string;
+      org_id: string;
+      scopes: Array<"registry:read" | "registry:publish" | "audit:write">;
+      token_hash: string; // sha256 only
+      expires_at?: string;
+    }
+  entrypoint:
+    module: src/runtime/guardrail.ts
+    function: evaluate
+bindings:
+  - id: bind-1
+    phrase: simple three-role org access
+    start: 8
+    end: 36
+    type: entity
+    schema_ref: src/ir/schema.ts#IntentGraphSchema
+    definition: >-
+      Only 3 roles: Admin (paid), Member (paid), and Reviewer (free & unlimited for
+      PM/Finance/Legal/Security in Review Mode & Slack approvals; blocked server-side from
+      CLI/MCP/Registry publish)
+  - id: bind-2
+    phrase: browser device login
+    start: 98
+    end: 118
+    type: action
+    schema_ref: cli/intent-cli.ts#parseFlags
+    definition: >-
+      OAuth 2.0 Device Authorization Flow (GitHub/GitLab/Google) storing short-lived access +
+      refresh tokens and org Ed25519 public key in OS keychain (fallback
+      ~/.railspec/credentials.json mode 0600)
+  - id: bind-3
+    phrase: scoped tokens
+    start: 130
+    end: 143
+    type: entity
+    schema_ref: server/llm-proxy.ts#validateUpstreamBaseUrl
+    definition: >-
+      Prefix rsk_live_..., stored as SHA-256 hash only at rest (shown once on creation),
+      least-privilege scopes (registry:read, registry:publish, audit:write) with optional expiration
+  - id: bind-4
+    phrase: isolate multi-tenant org data
+    start: 145
+    end: 174
+    type: query_filter
+    schema_ref: src/engine/drift.ts#detectGraphDrift
+    definition: >-
+      Mandatory org_id with Postgres Row-Level Security (RLS) on all tenant tables, KMS-encrypted
+      per-org Ed25519 private keys, and separate R2 key prefixes (<org_id>/<pack>/<version>.yaml)
+  - id: bind-5
+    phrase: downgrade gracefully without breaking local guardrails
+    start: 206
+    end: 260
+    type: action
+    schema_ref: src/runtime/guardrail.ts#GuardrailEngine
+    definition: >-
+      Soft limits with 14-day grace period; on cancel/downgrade, all local intent.yaml,
+      intent.lock.yaml, cached packs, CLI, MCP, and PreToolUse hooks keep working indefinitely while
+      Cloud features pause cleanly
+assertions:
+  - id: edge-01
+    scenario: Seat metering with mixed Admin, Member, and free Reviewer roles
+    binding_id: bind-1
+    input:
+      admins: 1
+      members: 4
+      reviewers: 12
+    expected:
+      action: bill_admin_and_member_only
+      billable_seats: 5
+  - id: edge-02
+    scenario: Attempt to remove or demote the last remaining Admin in an org
+    binding_id: bind-1
+    input:
+      action: demote_to_member
+      remaining_admins: 1
+      target_role: admin
+    expected:
+      action: reject_last_admin_removal
+      status: 400
+  - id: edge-03
+    scenario: Device login code expires or OS keychain is unavailable (headless Linux)
+    binding_id: bind-2
+    input:
+      device_code_age_sec: 700
+      device_code_ttl_sec: 600
+      os_keychain_available: false
+    expected:
+      action: expire_code_and_use_0600_fallback_when_valid
+      credentials_mode: '0600'
+      expired_rejected: true
+  - id: edge-04
+    scenario: Read-only CI token attempts pack publish or expired token is used
+    binding_id: bind-3
+    input:
+      requested_action: registry:publish
+      token_expired: false
+      token_scopes:
+        - registry:read
+    expected:
+      action: reject_403_insufficient_scope
+      status: 403
+  - id: edge-05
+    scenario: Cross-tenant request from org_A targeting org_B resource ID
+    binding_id: bind-4
+    input:
+      authenticated_org: org_A
+      requested_resource_org: org_B
+      resource_type: pack_version
+    expected:
+      action: rls_deny_return_404
+      cross_tenant_leak: false
+      status: 404
+  - id: edge-06
+    scenario: Emergency per-org Ed25519 key rotation with active waivers
+    binding_id: bind-4
+    input:
+      active_waivers_exist: true
+      reason: compromised_key
+      rotation_type: emergency
+    expected:
+      action: rotate_key_immediately_invalidate_old_waivers
+      old_key_retired: true
+  - id: edge-07
+    scenario: Teams subscription cancels or lapses past 14-day grace period
+    binding_id: bind-5
+    input:
+      days_past_due: 20
+      grace_period_days: 14
+      subscription_status: canceled
+    expected:
+      action: pause_cloud_keep_local_guardrails_running
+      local_hooks_working: true
+  - id: edge-08
+    scenario: Duplicate or out-of-order Stripe billing webhook delivery
+    binding_id: bind-5
+    input:
+      duplicate_delivery: true
+      out_of_order_timestamp: true
+      stripe_event_id: evt_123
+    expected:
+      action: dedupe_by_event_id_and_ignore_stale_timestamp
+      plan_regressed: false
+invariants:
+  - id: inv-01
+    rule: command !invokes 'rm -rf'
+    on_violation: block_call
+    tools:
+      - shell
+  - id: inv-02
+    rule: command !invokes 'git push --force'
+    on_violation: block_call
+    tools:
+      - shell
+  - id: inv-03
+    rule: command !invokes 'git commit --no-verify'
+    on_violation: block_call
+    tools:
+      - shell
+  - id: inv-04
+    rule: command !invokes 'git reset --hard'
+    on_violation: require_approval
+    tools:
+      - shell
+  - id: inv-05
+    rule: path !endsWith '.env'
+    on_violation: require_approval
+    tools:
+      - file_write

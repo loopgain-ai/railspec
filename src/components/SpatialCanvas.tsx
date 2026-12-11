@@ -135,12 +135,13 @@ export function SpatialCanvas({
     const getPos = (id: string, fallbackX: number, fallbackY: number) =>
       savedPositions.get(id) ?? defaults.get(id) ?? { x: fallbackX, y: fallbackY };
 
+    const intentRaw = graph.intent?.raw ?? graph.description ?? graph.id;
     derivedNodes.push({
       id: "intent-root",
-      label: "Intent",
+      label: graph.kind === "pack" ? "Pack" : "Intent",
       sublabel:
-        graph.intent.raw.slice(0, 42) +
-        (graph.intent.raw.length > 42 ? "..." : ""),
+        intentRaw.slice(0, 42) +
+        (intentRaw.length > 42 ? "..." : ""),
       kind: "intent",
       ...getPos("intent-root", 30, 140),
     });
@@ -509,7 +510,7 @@ export function SpatialCanvas({
 
         {node.kind === "intent" && (
           <div className="space-y-1.5 text-zinc-300">
-            <p className="leading-relaxed">{graph.intent.raw}</p>
+            <p className="leading-relaxed">{graph.intent?.raw ?? graph.description ?? graph.id}</p>
             <p className="text-[11px] font-mono text-zinc-500">
               {graph.bindings.length} bindings · {graph.assertions.length}{" "}
               assertions · {graph.invariants.length} invariants

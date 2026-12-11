@@ -1,0 +1,220 @@
+version: '0.1'
+id: team-audit-log
+intent:
+  raw: >-
+    Collect privacy-first governance events from local hooks and MCP servers via a non-blocking
+    spool, redact sensitive data client-side, retain searchable logs for 30 to 90 days, and alert on
+    runaway agents.
+  schema_context: |-
+    // src/runtime/guardrail.ts
+    export interface ToolCall {
+      tool: string;
+      payload: Record<string, unknown>;
+    }
+
+    export interface GuardrailDecision {
+      allowed: boolean;
+      action: "allow" | Invariant["on_violation"];
+      violatedInvariant?: Invariant;
+      reason: string;
+    }
+
+    export class GuardrailEngine {
+      evaluate(call: ToolCall): GuardrailDecision;
+    }
+
+    // mcp/guardrail-server.ts
+    interface AuditEntry {
+      timestamp: string;
+      source: string;
+      tool: string;
+      payload: Record<string, unknown>;
+      decision: GuardrailDecision;
+    }
+
+    // cli/intent-cli.ts
+    function formatHookDecision(
+      format: NormalizedHookEvent["format"],
+      decision: GuardrailDecision
+    ): { output: Record<string, unknown>; exitCode: number };
+
+    // Cloud Audit Event (NDJSON spool -> POST /v1/audit/events)
+    interface CloudAuditEvent {
+      event_id: string; // ULID for idempotent dedupe
+      timestamp: string;
+      org_id: string;
+      repo: string;
+      source: "pre_tool_use" | "mcp_proxy" | "cli_guard" | "pr_bot" | "approval_service";
+      agent: string;
+      actor: string;
+      event_type: string;
+      tool: string;
+      invariant_id?: string;
+      decision: string;
+      waiver_id?: string;
+      evaluated_fields?: Record<string, unknown>;
+      latency_ms: number;
+    }
+  entrypoint:
+    module: src/runtime/guardrail.ts
+    function: evaluate
+bindings:
+  - id: bind-1
+    phrase: privacy-first governance events
+    start: 8
+    end: 39
+    type: query_filter
+    schema_ref: src/runtime/guardrail.ts#GuardrailDecision
+    definition: >-
+      Default governance_only mode: log blocks, halts, approval requests, waivers, and PR
+      regressions plus aggregated hourly/daily allow counts (optional high_risk_tools mode for
+      specific tool prefixes like stripe.*, db.*)
+  - id: bind-2
+    phrase: non-blocking spool
+    start: 79
+    end: 97
+    type: action
+    schema_ref: cli/intent-cli.ts#formatHookDecision
+    definition: >-
+      Append redacted NDJSON to bounded local spool (~/.railspec/audit-spool.jsonl, max 5MB / 10k
+      events FIFO) in <1ms; flush gzipped batches out-of-band via detached worker or MCP 10s loop,
+      deduplicated by ULID event_id
+  - id: bind-3
+    phrase: redact sensitive data client-side
+    start: 99
+    end: 132
+    type: action
+    schema_ref: src/runtime/guardrail.ts#ToolCall
+    definition: >-
+      Strip file contents (content, new_string, patch) and mask secret keys (token, secret,
+      password, api_key, auth) & patterns (sk-, ghp_, AKIA, JWTs) client-side; keep only tool,
+      relative path, truncated command, and evaluated rule field; expose 'railspec audit preview'
+  - id: bind-4
+    phrase: 30 to 90 days
+    start: 161
+    end: 174
+    type: threshold
+    schema_ref: mcp/guardrail-server.ts#AuditEntry
+    definition: >-
+      Monthly time-partitioned Postgres tables (30d Teams Base, 90d Teams Plus) pruned automatically
+      via daily partition DROP, with clickable filter UI and 1-click CSV/JSON export
+  - id: bind-5
+    phrase: runaway agents
+    start: 189
+    end: 203
+    type: threshold
+    schema_ref: src/runtime/guardrail.ts#GuardrailEngine
+    definition: >-
+      Immediate alert on any halt_and_alert violation OR when the same actor/agent triggers >= 5
+      block_call violations within a 2-minute sliding window
+assertions:
+  - id: edge-01
+    scenario: Benign allowed tool call in default governance_only mode
+    binding_id: bind-1
+    input:
+      capture_mode: governance_only
+      decision: allow
+      path: src/secret-algo.ts
+      tool: read_file
+    expected:
+      action: increment_allow_counter_only
+      emit_individual_event: false
+  - id: edge-02
+    scenario: Local audit spool exceeds 5 MB / 10k event cap while offline
+    binding_id: bind-2
+    input:
+      network_online: false
+      spool_bytes: 5500000
+      spool_events: 10500
+      spool_max_bytes: 5242880
+    expected:
+      action: fifo_rotate_spool_non_blocking
+      hook_blocked: false
+  - id: edge-03
+    scenario: Network retry sends duplicate ULID event_ids in a batch
+    binding_id: bind-2
+    input:
+      batch_event_ids:
+        - evt_01JAAA
+        - evt_01JBBB
+      first_attempt_committed: true
+      retry_attempt: 2
+    expected:
+      action: dedupe_by_org_and_event_id
+      duplicate_rows_inserted: 0
+  - id: edge-04
+    scenario: Blocked shell command contains inline API token inside command string
+    binding_id: bind-3
+    input:
+      command: 'curl -H ''Authorization: Bearer ghp_1234567890abcdef'' https://api.github.com/user'
+      decision: block_call
+      tool: run_command
+    expected:
+      action: redact_inline_secret_and_truncate
+      secret_present_in_spool: false
+  - id: edge-05
+    scenario: Audit Cloud API returns 503 during PreToolUse hook execution
+    binding_id: bind-2
+    input:
+      cloud_status: 503
+      hook_latency_budget_ms: 5
+      source: pre_tool_use
+    expected:
+      action: complete_hook_keep_in_spool
+      hook_failed: false
+      sync_network_calls: 0
+  - id: edge-06
+    scenario: Audit events age past the 30-day Teams Base retention window
+    binding_id: bind-4
+    input:
+      event_age_days: 45
+      plan: teams_base
+      retention_days: 30
+    expected:
+      action: pruned_outside_retention_window
+      returned: false
+  - id: edge-07
+    scenario: Runaway agent loop triggers 20 blocks in 60 seconds
+    binding_id: bind-5
+    input:
+      agent: claude-code
+      block_count_in_60s: 20
+      cooldown_minutes: 10
+      threshold_in_120s: 5
+    expected:
+      action: fire_once_then_cooldown
+      slack_alerts_sent: 1
+invariants:
+  - id: inv-01
+    rule: redacted == true
+    on_violation: halt_and_alert
+    tools:
+      - audit.spool
+      - audit.flush
+  - id: inv-02
+    rule: contains_file_body == false
+    on_violation: block_call
+    tools:
+      - audit.spool
+      - audit.flush
+  - id: inv-03
+    rule: spool_bytes <= 5242880
+    on_violation: block_call
+    tools:
+      - audit.spool
+  - id: inv-04
+    rule: sync_network_calls == 0
+    on_violation: halt_and_alert
+    tools:
+      - railspec.hook
+  - id: inv-05
+    rule: batch_size <= 500
+    on_violation: block_call
+    tools:
+      - audit.flush
+      - audit.ingest
+  - id: inv-06
+    rule: retention_days <= 90
+    on_violation: block_call
+    tools:
+      - audit.configure_retention

@@ -1,0 +1,218 @@
+version: '0.1'
+id: hosted-studio-git-sync
+intent:
+  raw: >-
+    Let PMs and reviewers inspect and approve specs in a plain-English Review Mode, sync edits
+    two-way with GitHub or GitLab PRs without overwriting teammate commits, provide managed LLM
+    linting with BYOK support, and include free stakeholder reviewer seats.
+  schema_context: |-
+    // src/App.tsx
+    export interface AppProps {
+      onBackToHome?: () => void;
+      initialPhase?: StudioPhase;
+    }
+
+    // src/components/SpatialCanvas.tsx
+    export function SpatialCanvas(props: SpatialCanvasProps): JSX.Element;
+
+    // src/ir/schema.ts
+    export const IntentGraphSchema = z.object({
+      version: z.literal("0.1"),
+      id: z.string(),
+      intent: z.object({
+        raw: z.string(),
+        schema_context: z.string().optional(),
+        entrypoint: EntrypointSchema.optional(),
+      }),
+      bindings: z.array(BindingSchema),
+      assertions: z.array(AssertionSchema),
+      invariants: z.array(InvariantSchema),
+    });
+
+    // src/engine/drift.ts
+    export function reconcileStructuralDrift(
+      graph: IntentGraph
+    ): { graph: IntentGraph; fixedCount: number };
+
+    // server/llm-proxy.ts
+    export async function handleLlmProxyRequest(
+      rawBody: unknown,
+      config: LlmProxyConfig
+    ): Promise<LlmProxyResult>;
+
+    // Cloud Studio Commit Request
+    interface StudioCommitRequest {
+      repo: string;
+      branch: string;
+      specPath: string;
+      baseSha: string;
+      graph: IntentGraph;
+      commitMessage: string;
+    }
+  entrypoint:
+    module: server/llm-proxy.ts
+    function: handleLlmProxyRequest
+bindings:
+  - id: bind-1
+    phrase: plain-English Review Mode
+    start: 53
+    end: 78
+    type: entity
+    schema_ref: src/App.tsx#AppProps
+    definition: >-
+      Default view for PR review links and non-devs: hides raw YAML/offsets behind a drawer;
+      displays plain-English definitions, clickable edge-case Q&A cards, PR guardrail diff badges,
+      and 1-click Approve Spec / Commit to PR (switchable to Builder Mode)
+  - id: bind-2
+    phrase: sync edits two-way
+    start: 80
+    end: 98
+    type: action
+    schema_ref: src/components/SpatialCanvas.tsx#SpatialCanvas
+    definition: >-
+      Git repository (intent.yaml / specs/*.intent.yaml) is always the sole canonical store; Studio
+      fetches base + head graphs on PR links to highlight added/weakened nodes on Review Mode and
+      SpatialCanvas
+  - id: bind-3
+    phrase: without overwriting teammate commits
+    start: 125
+    end: 161
+    type: action
+    schema_ref: src/engine/drift.ts#reconcileStructuralDrift
+    definition: >-
+      Load directly from Git branch with blob baseSha; validate with Zod + reconcileStructuralDrift
+      before committing via Git API using baseSha; on 409 conflict, reload latest and prompt
+      field-level merge
+  - id: bind-4
+    phrase: managed LLM linting with BYOK support
+    start: 171
+    end: 208
+    type: action
+    schema_ref: server/llm-proxy.ts#handleLlmProxyRequest
+    definition: >-
+      Authenticated /v1/studio/llm proxy extending handleLlmProxyRequest: included monthly quota per
+      Teams seat (zero-data-retention fast models) OR encrypted Org BYOK key (never exposed to
+      browser); send only intent.raw, schema_context, and org glossary
+  - id: bind-5
+    phrase: free stakeholder reviewer seats
+    start: 222
+    end: 253
+    type: entity
+    schema_ref: src/ir/schema.ts#IntentGraphSchema
+    definition: >-
+      Unlimited free Reviewer seats for PM/Finance/Legal/Security: can use Review Mode, resolve edge
+      cases, comment, and approve/commit PR spec reviews + Slack approvals; cannot use
+      CLI/MCP/Registry publish or Builder Mode repo creation
+assertions:
+  - id: edge-01
+    scenario: Review Mode commit on a PR that also weakens a guardrail
+    binding_id: bind-1
+    input:
+      mode: review_mode
+      pr_has_weakened_guardrail: true
+      reviewer_clicked: commit_edge_cases
+    expected:
+      action: commit_edge_cases_without_auto_acking_guardrail
+      guardrail_acked: false
+  - id: edge-02
+    scenario: PR is merged or closed while reviewer has Hosted Studio open
+    binding_id: bind-2
+    input:
+      pr_state: merged
+      unsaved_edits_count: 2
+    expected:
+      action: block_stale_branch_offer_followup_pr
+      edits_preserved: true
+  - id: edge-03
+    scenario: User saves edits to intent.yaml loaded from main branch
+    binding_id: bind-2
+    input:
+      branch: main
+      is_default_branch: true
+      user_action: save_spec
+    expected:
+      action: create_branch_and_open_pr
+      direct_commit_to_main: false
+  - id: edge-04
+    scenario: Concurrent commit lands on PR branch while Studio is open (409 conflict)
+    binding_id: bind-3
+    input:
+      branch_head_sha: sha-bbb
+      studio_base_sha: sha-aaa
+      unsaved_changes: true
+    expected:
+      action: reject_409_reload_and_prompt_merge
+      overwrite_teammate: false
+  - id: edge-05
+    scenario: Studio commit payload has drifted offsets or fails Zod schema validation
+    binding_id: bind-3
+    input:
+      offsets_drifted: true
+      zod_valid: false
+    expected:
+      action: reconcile_then_validate_reject_if_invalid
+      commit_pushed: false
+  - id: edge-06
+    scenario: Org reaches 100% of monthly managed LLM quota
+    binding_id: bind-4
+    input:
+      byok_configured: false
+      monthly_llm_runs_used: 500
+      monthly_quota: 500
+    expected:
+      action: soft_pause_llm_keep_studio_and_git_working
+      git_sync_blocked: false
+  - id: edge-07
+    scenario: Org BYOK key rejected (401) or upstream LLM provider times out
+    binding_id: bind-4
+    input:
+      byok_configured: true
+      upstream_status: 401
+    expected:
+      action: return_sanitized_provider_error
+      key_leaked_to_browser: false
+  - id: edge-08
+    scenario: Free Reviewer seat attempts paid Member action (CLI/MCP/pack publish)
+    binding_id: bind-5
+    input:
+      endpoint: /v1/orgs/acme/packs/prod/versions
+      role: reviewer
+    expected:
+      action: reject_403_server_side
+      allowed: false
+  - id: edge-09
+    scenario: Unauthenticated or external user opens private repo PR review link
+    binding_id: bind-5
+    input:
+      authenticated: false
+      repo_visibility: private
+      requested_url: /studio/acme/billing/pr/42
+    expected:
+      action: require_oauth_and_org_membership
+      spec_leaked: false
+invariants:
+  - id: inv-01
+    rule: command !invokes 'rm -rf'
+    on_violation: block_call
+    tools:
+      - shell
+  - id: inv-02
+    rule: command !invokes 'git push --force'
+    on_violation: block_call
+    tools:
+      - shell
+  - id: inv-03
+    rule: command !invokes 'git commit --no-verify'
+    on_violation: block_call
+    tools:
+      - shell
+  - id: inv-04
+    rule: command !invokes 'git reset --hard'
+    on_violation: require_approval
+    tools:
+      - shell
+  - id: inv-05
+    rule: path !endsWith '.env'
+    on_violation: require_approval
+    tools:
+      - file_write

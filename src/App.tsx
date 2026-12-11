@@ -90,16 +90,20 @@ function getInitialGraph(): { graph: IntentGraph; restoredAt: string | null } {
 
 function normalizeGraphForYaml(g: IntentGraph): IntentGraph {
   return {
-    version: "0.1",
+    version: g.version ?? "0.1",
+    ...(g.kind ? { kind: g.kind } : {}),
     id: g.id.trim() || "untitled-intent",
+    ...(g.description ? { description: g.description } : {}),
+    ...(g.extends?.length ? { extends: g.extends } : {}),
     intent: {
-      raw: g.intent.raw,
-      schema_context: g.intent.schema_context || undefined,
-      ...(g.intent.entrypoint ? { entrypoint: g.intent.entrypoint } : {}),
+      raw: g.intent?.raw ?? "",
+      schema_context: g.intent?.schema_context || undefined,
+      ...(g.intent?.entrypoint ? { entrypoint: g.intent.entrypoint } : {}),
     },
     bindings: g.bindings,
     assertions: g.assertions,
     invariants: g.invariants,
+    ...(g.overrides?.length ? { overrides: g.overrides } : {}),
     layout: g.layout?.nodes.length ? { nodes: g.layout.nodes } : undefined,
   };
 }
@@ -115,20 +119,20 @@ export default function App({ onBackToHome, initialPhase }: AppProps = {}) {
   const lastSyncedYamlRef = useRef<string | null>(null);
   const hasHydratedFromServerRef = useRef(false);
   const activeSpecKeyRef = useRef<string | null>(null);
-  const activeRawRef = useRef<string>(initial.graph.intent.raw);
+  const activeRawRef = useRef<string>(initial.graph.intent?.raw ?? "");
   const issuesRef = useRef<AmbiguityIssue[]>([]);
 
   const [phase, setPhase] = useState<StudioPhase>(initialPhase ?? "p1");
   const [outputTab, setOutputTab] = useState<OutputTab>("yaml");
 
   const [specId, setSpecId] = useState(initial.graph.id);
-  const [raw, setRaw] = useState(initial.graph.intent.raw);
+  const [raw, setRaw] = useState(initial.graph.intent?.raw ?? "");
   const [schemaContext, setSchemaContext] = useState(
-    initial.graph.intent.schema_context ?? ""
+    initial.graph.intent?.schema_context ?? ""
   );
   const [entrypoint, setEntrypoint] = useState<
-    IntentGraph["intent"]["entrypoint"]
-  >(initial.graph.intent.entrypoint);
+    NonNullable<IntentGraph["intent"]>["entrypoint"]
+  >(initial.graph.intent?.entrypoint);
 
   const [issues, setIssues] = useState<AmbiguityIssue[]>([]);
   issuesRef.current = issues;
@@ -166,9 +170,9 @@ export default function App({ onBackToHome, initialPhase }: AppProps = {}) {
   const hydrateFromGraph = useCallback(
     (next: IntentGraph, infoMessage?: string) => {
       setSpecId(next.id);
-      setRaw(next.intent.raw);
-      setSchemaContext(next.intent.schema_context ?? "");
-      setEntrypoint(next.intent.entrypoint);
+      setRaw(next.intent?.raw ?? "");
+      setSchemaContext(next.intent?.schema_context ?? "");
+      setEntrypoint(next.intent?.entrypoint);
       setIssues([]);
       setBindings(next.bindings);
       setAssertions(next.assertions);
@@ -193,16 +197,17 @@ export default function App({ onBackToHome, initialPhase }: AppProps = {}) {
       activeSpecKeyRef.current !== null &&
       activeSpecKeyRef.current === nextSpecKey &&
       payload.source !== "switch";
+    const incomingRaw = payload.graph.intent?.raw ?? "";
     const isSameRaw =
-      isSameSpec && activeRawRef.current === payload.graph.intent.raw;
+      isSameSpec && activeRawRef.current === incomingRaw;
 
     activeSpecKeyRef.current = nextSpecKey;
-    activeRawRef.current = payload.graph.intent.raw;
+    activeRawRef.current = incomingRaw;
 
     setSpecId(payload.graph.id);
-    setRaw(payload.graph.intent.raw);
-    setSchemaContext(payload.graph.intent.schema_context ?? "");
-    setEntrypoint(payload.graph.intent.entrypoint);
+    setRaw(incomingRaw);
+    setSchemaContext(payload.graph.intent?.schema_context ?? "");
+    setEntrypoint(payload.graph.intent?.entrypoint);
     setBindings(payload.graph.bindings);
     setAssertions(payload.graph.assertions);
     setInvariants(payload.graph.invariants);
@@ -215,7 +220,7 @@ export default function App({ onBackToHome, initialPhase }: AppProps = {}) {
     const remainingLocalIssues = issuesRef.current.filter(
       (i) =>
         !boundPhrases.has(i.phrase) &&
-        payload.graph.intent.raw.includes(i.phrase)
+        incomingRaw.includes(i.phrase)
     );
 
     if (incomingIssues.length > 0) {
@@ -528,6 +533,8 @@ export default function App({ onBackToHome, initialPhase }: AppProps = {}) {
 
     for (const b of bindings) {
       const start =
+        typeof b.start === "number" &&
+        typeof b.end === "number" &&
         raw.slice(b.start, b.end) === b.phrase
           ? b.start
           : raw.indexOf(b.phrase);
