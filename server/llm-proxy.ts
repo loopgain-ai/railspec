@@ -18,7 +18,7 @@ const CounterexampleCaseSchema = z.object({
 });
 
 const CounterexampleResponseSchema = z.object({
-  cases: z.array(CounterexampleCaseSchema).min(1).max(10),
+  cases: z.array(CounterexampleCaseSchema).min(1).max(20),
 });
 
 const LINT_SYSTEM_PROMPT = `You are an Ambiguity Linter for software specifications.
@@ -44,7 +44,13 @@ Return STRICT JSON matching this shape:
 Provide 2-3 concrete suggestions per issue. Never overlap phrases.`;
 
 const COUNTEREXAMPLE_SYSTEM_PROMPT = `You are a Formal Verification & Edge-Case Engineer.
-Given a user's IntentGraph (raw intent, resolved bindings, and optional schema), generate 3 to 5 tricky, realistic edge-case scenarios that expose hidden assumptions or boundary conditions.
+Given a user's IntentGraph (raw intent, resolved bindings, existing assertions, and optional schema), generate a comprehensive, non-redundant set of tricky, realistic edge-case scenarios that expose hidden assumptions or boundary conditions.
+
+Coverage rules:
+- Do not artificially cap at 3–5 cases; include as many as the spec genuinely needs (covering every binding with at least 1–2 scenarios plus cross-binding interactions).
+- Systematically sweep relevant failure modes: boundary/off-by-one thresholds, null/empty/malformed inputs, retries/idempotency/duplicates, concurrency/stale state, timezone/currency/unit mismatches, permission/role bypasses, and partial/upstream failures.
+- Skip scenarios already covered by existing assertions[].
+- Before returning, self-check that no binding or critical failure mode is left uncovered.
 
 Return STRICT JSON matching this shape:
 {
@@ -189,6 +195,7 @@ export async function handleLlmProxyRequest(
               {
                 intent: req.graph.intent,
                 bindings: req.graph.bindings,
+                assertions: req.graph.assertions,
               },
               null,
               2

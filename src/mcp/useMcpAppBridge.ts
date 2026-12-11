@@ -583,8 +583,12 @@ export function useMcpAppBridge(
       const pathArg = specPathRef.current
         ? `specPath: ${JSON.stringify(specPathRef.current)}, `
         : "";
+      const lockedNote =
+        graph.assertions.length > 0
+          ? `, ${graph.assertions.length} already locked assertions—skip duplicates and focus on uncovered gaps`
+          : "";
       return sendUserText(
-        `Run RailSpec Phase 2 (Edge-Case Counterexamples) on spec \`${graph.id}\`${specPathRef.current ? ` (\`${specPathRef.current}\`)` : ""} (${graph.bindings.length} bindings). Generate 3–5 concrete edge-case scenarios covering each binding (set \`binding_id\` to the binding's id like \`bind-1\`, \`bind-2\`, etc., and mark the safest/best option with \`recommended: true\` and a brief \`rationale\`) and push them directly into the side pane via \`intent_open_studio(${pathArg}phase: "p2", counterexamples: [...])\` so I can pick each outcome visually.`
+        `Run RailSpec Phase 2 (Edge-Case Counterexamples) on spec \`${graph.id}\`${specPathRef.current ? ` (\`${specPathRef.current}\`)` : ""} (${graph.bindings.length} bindings${lockedNote}). Inspect \`intent_read\` and relevant workspace code/schemas, then generate a comprehensive, non-redundant set of concrete edge-case scenarios (do not cap at 3–5—include as many as the spec genuinely needs). Ensure at least 1–2 scenarios per binding plus cross-binding interactions, sweeping all relevant failure modes: boundary/off-by-one values, null/empty/malformed inputs, retries/idempotency/duplicates, concurrency/stale state, timezone/currency/unit mismatches, permission/role bypasses, and partial/upstream failures. Set \`binding_id\` to the binding's id (e.g. \`bind-1\`), mark the safest/best option with \`recommended: true\` and a brief \`rationale\`, self-check that no binding or critical failure mode is left uncovered, and push them directly into the side pane via \`intent_open_studio(${pathArg}phase: "p2", counterexamples: [...])\` so I can pick each outcome visually.`
       );
     },
     [sendUserText]
@@ -681,8 +685,12 @@ export function useMcpAppBridge(
       const pathArg = specPathRef.current
         ? `specPath: ${JSON.stringify(specPathRef.current)}, `
         : "";
+      const activeNote =
+        graph.invariants.length > 0
+          ? `, ${graph.invariants.length} active invariants—skip duplicates and focus on uncovered risks`
+          : "";
       return sendUserText(
-        `Run RailSpec Phase 3 (Runtime Guardrails) on spec \`${graph.id}\`${specPathRef.current ? ` (\`${specPathRef.current}\`)` : ""} (${graph.bindings.length} bindings, ${graph.assertions.length} assertions). Suggest 3–5 concrete, high-value deterministic invariants tailored to this codebase (with plain-English \`label\`, \`rule\`, \`on_violation\`, optional canonical \`tools\` scope like \`["file_write"]\` or \`["shell"]\` so rules work portably across Antigravity, Claude Code, Codex, and Cursor without blocking reads, \`rationale\`, \`recommended: true\`, and sample \`test_tool\`/\`test_payload\`) and push them directly into the side pane via \`intent_open_studio(${pathArg}phase: "p3", suggestedInvariants: [...])\` so I can click to add and test them visually.`
+        `Run RailSpec Phase 3 (Runtime Guardrails) on spec \`${graph.id}\`${specPathRef.current ? ` (\`${specPathRef.current}\`)` : ""} (${graph.bindings.length} bindings, ${graph.assertions.length} assertions${activeNote}). Inspect \`intent_read\` and the workspace's tools/hooks/code, then suggest a comprehensive, non-redundant set of high-value deterministic invariants tailored to this codebase (do not cap at 3–5—cover every real risky surface). Systematically check: destructive shell commands (using token-aware \`command !invokes '...'\` with \`tools: ["shell"]\`), protected/sensitive file paths & secrets (\`tools: ["file_write"]\`), destructive DB/API/external actions, batch/spend/rate caps, and environment-gated \`when:\` approval rules. Include plain-English \`label\`, \`rule\`, \`on_violation\`, canonical \`tools\` scope (portable across Antigravity, Claude Code, Codex, and Cursor without blocking reads), \`rationale\`, \`recommended: true\`, and sample \`test_tool\`/\`test_payload\`. Self-check that no side-effecting tool or spec boundary is left unguarded before pushing via \`intent_open_studio(${pathArg}phase: "p3", suggestedInvariants: [...])\` so I can click to add and test them visually.`
       );
     },
     [sendUserText]
