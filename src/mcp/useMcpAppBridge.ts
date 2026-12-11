@@ -156,7 +156,17 @@ function parseStudioPayload(
         typeof (item as { end?: unknown }).end === "number"
           ? (item as { end: number }).end
           : start + check.data.phrase.length;
-      parsedIssues.push({ ...check.data, start, end });
+      const sortedSuggestions = [...check.data.suggestions].sort((a, b) => {
+        const aRec = Boolean(a.recommended) || /\(recommended\)/i.test(a.label);
+        const bRec = Boolean(b.recommended) || /\(recommended\)/i.test(b.label);
+        return Number(bRec) - Number(aRec);
+      });
+      parsedIssues.push({
+        ...check.data,
+        suggestions: sortedSuggestions,
+        start,
+        end,
+      });
     }
   }
 
@@ -572,7 +582,7 @@ export function useMcpAppBridge(
         ? `specPath: ${JSON.stringify(specPathRef.current)}, `
         : "";
       return sendUserText(
-        `Run RailSpec Phase 1 (Typed NL) on spec \`${graph.id}\`${specPathRef.current ? ` (\`${specPathRef.current}\`)` : ""}:\n\n> ${graph.intent.raw}\n\nInspect workspace schemas, identify ambiguous phrases with 2–3 plain-English suggestions each, and push them directly into the side pane via \`intent_open_studio(${pathArg}phase: "p1", issues: [...])\` so I can click and bind them visually.`
+        `Run RailSpec Phase 1 (Typed NL) on spec \`${graph.id}\`${specPathRef.current ? ` (\`${specPathRef.current}\`)` : ""}:\n\n> ${graph.intent.raw}\n\nInspect workspace schemas, identify ambiguous phrases with 2–3 plain-English suggestions each (mark the single best/safest suggestion for each phrase with \`recommended: true\` and an optional brief \`rationale\`), and push them directly into the side pane via \`intent_open_studio(${pathArg}phase: "p1", issues: [...])\` so I can click and bind them visually.`
       );
     },
     [sendUserText]
@@ -584,7 +594,7 @@ export function useMcpAppBridge(
         ? `specPath: ${JSON.stringify(specPathRef.current)}, `
         : "";
       return sendUserText(
-        `Run RailSpec Phase 2 (Edge-Case Counterexamples) on spec \`${graph.id}\`${specPathRef.current ? ` (\`${specPathRef.current}\`)` : ""} (${graph.bindings.length} bindings). Generate 3–5 concrete edge-case scenarios covering each binding (set \`binding_id\` to the binding's id like \`bind-1\`, \`bind-2\`, etc., and mark the safest/best option with \`recommended: true\` and a brief \`rationale\`) and push them directly into the side pane via \`intent_open_studio(${pathArg}phase: "p2", counterexamples: [...])\` so I can pick each outcome visually.`
+        `Run RailSpec Phase 2 (Edge-Case Counterexamples) on spec \`${graph.id}\`${specPathRef.current ? ` (\`${specPathRef.current}\`)` : ""} (${graph.bindings.length} bindings). Generate all concrete edge-case scenarios required to thoroughly cover every binding, boundary condition, failure mode, and interaction in this spec — as many as are genuinely needed rather than stopping at a fixed count (set \`binding_id\` to the binding's id like \`bind-1\`, \`bind-2\`, etc., and mark the safest/best option with \`recommended: true\` and a brief \`rationale\`) — and push them directly into the side pane via \`intent_open_studio(${pathArg}phase: "p2", counterexamples: [...])\` so I can pick each outcome visually.`
       );
     },
     [sendUserText]
@@ -595,7 +605,7 @@ export function useMcpAppBridge(
       const brief = featureBrief?.trim();
       return sendUserText(
         brief
-          ? `Create a new per-feature RailSpec under \`specs/<feature>.intent.yaml\` for: ${brief}\n\nInspect existing workspace schemas, seed the feature spec via \`intent_write\`, identify ambiguous phrases with 2–3 plain-English suggestions each, and open it in the side pane via \`intent_open_studio(phase: "p1", specPath: ..., issues: [...])\`.`
+          ? `Create a new per-feature RailSpec under \`specs/<feature>.intent.yaml\` for: ${brief}\n\nInspect existing workspace schemas, seed the feature spec via \`intent_write\`, identify ambiguous phrases with 2–3 plain-English suggestions each (mark the best option with \`recommended: true\`), and open it in the side pane via \`intent_open_studio(phase: "p1", specPath: ..., issues: [...])\`.`
           : `I want to create a new per-feature RailSpec under \`specs/<feature>.intent.yaml\`. Ask me what feature I'm building (or suggest one), then inspect workspace schemas, seed the spec via \`intent_write\`, and open it in the side pane via \`intent_open_studio(phase: "p1", specPath: ..., issues: [...])\`.`
       );
     },
@@ -633,10 +643,14 @@ export function useMcpAppBridge(
   const askAgentAboutIssue = useCallback(
     (graph: IntentGraph, issue: AmbiguityIssue, question?: string) => {
       const optionsText = issue.suggestions
-        .map(
-          (s, i) =>
-            `${i + 1}. **${s.label}** (\`${s.type}\`${s.schema_ref ? ` · \`${s.schema_ref}\`` : ""}): ${s.definition}`
-        )
+        .map((s, i) => {
+          const isRec =
+            Boolean(s.recommended) || /\(recommended\)/i.test(s.label);
+          const cleanLabel = s.label
+            .replace(/\s*\(recommended\)\s*/gi, " ")
+            .trim();
+          return `${i + 1}. **${cleanLabel}${isRec ? " (Recommended)" : ""}** (\`${s.type}\`${s.schema_ref ? ` · \`${s.schema_ref}\`` : ""}): ${s.definition}`;
+        })
         .join("\n");
       const userPrompt =
         question?.trim() ||
@@ -682,7 +696,7 @@ export function useMcpAppBridge(
         ? `specPath: ${JSON.stringify(specPathRef.current)}, `
         : "";
       return sendUserText(
-        `Run RailSpec Phase 3 (Runtime Guardrails) on spec \`${graph.id}\`${specPathRef.current ? ` (\`${specPathRef.current}\`)` : ""} (${graph.bindings.length} bindings, ${graph.assertions.length} assertions). Suggest 3–5 concrete, high-value deterministic invariants tailored to this codebase (with plain-English \`label\`, \`rule\`, \`on_violation\`, optional canonical \`tools\` scope like \`["file_write"]\` or \`["shell"]\` so rules work portably across Antigravity, Claude Code, Codex, and Cursor without blocking reads, \`rationale\`, \`recommended: true\`, and sample \`test_tool\`/\`test_payload\`) and push them directly into the side pane via \`intent_open_studio(${pathArg}phase: "p3", suggestedInvariants: [...])\` so I can click to add and test them visually.`
+        `Run RailSpec Phase 3 (Runtime Guardrails) on spec \`${graph.id}\`${specPathRef.current ? ` (\`${specPathRef.current}\`)` : ""} (${graph.bindings.length} bindings, ${graph.assertions.length} assertions). Suggest all concrete, high-value deterministic invariants required to protect this codebase's workflows, files, tools, and boundaries — as many as are genuinely needed rather than stopping at a fixed count (with plain-English \`label\`, \`rule\`, \`on_violation\`, optional canonical \`tools\` scope like \`["file_write"]\` or \`["shell"]\` so rules work portably across Antigravity, Claude Code, Codex, and Cursor without blocking reads, \`rationale\`, \`recommended: true\`, and sample \`test_tool\`/\`test_payload\`) — and push them directly into the side pane via \`intent_open_studio(${pathArg}phase: "p3", suggestedInvariants: [...])\` so I can click to add and test them visually.`
       );
     },
     [sendUserText]

@@ -1,5 +1,15 @@
 import { type AmbiguityIssue, LintResponseSchema } from "../ir/schema";
 
+export function sortLintSuggestions<
+  T extends { label: string; recommended?: boolean },
+>(suggestions: T[]): T[] {
+  return [...suggestions].sort((a, b) => {
+    const aRec = Boolean(a.recommended) || /\(recommended\)/i.test(a.label);
+    const bRec = Boolean(b.recommended) || /\(recommended\)/i.test(b.label);
+    return Number(bRec) - Number(aRec);
+  });
+}
+
 function locatePhrases(
   raw: string,
   issues: Omit<AmbiguityIssue, "start" | "end">[]
@@ -11,7 +21,12 @@ function locatePhrases(
     const end = start + issue.phrase.length;
     const overlaps = located.some((l) => start < l.end && end > l.start);
     if (!overlaps) {
-      located.push({ ...issue, start, end });
+      located.push({
+        ...issue,
+        suggestions: sortLintSuggestions(issue.suggestions),
+        start,
+        end,
+      });
     }
   }
   return located.sort((a, b) => a.start - b.start);
@@ -30,6 +45,7 @@ function runOfflineDemoLinter(raw: string): AmbiguityIssue[] {
           schema_ref: "db.users.last_login_at",
           definition:
             "last_login_at >= NOW() - INTERVAL '7 days' AND status = 'trial'",
+          recommended: true,
         },
         {
           label: "At least 1 event in 14 days",
@@ -50,6 +66,7 @@ function runOfflineDemoLinter(raw: string): AmbiguityIssue[] {
           schema_ref: "db.users.trial_ends_at",
           definition:
             "trial_ends_at BETWEEN NOW() AND NOW() + INTERVAL '48 hours'",
+          recommended: true,
         },
         {
           label: "Exactly 3 days remaining",
@@ -68,6 +85,7 @@ function runOfflineDemoLinter(raw: string): AmbiguityIssue[] {
           type: "action",
           schema_ref: "email.send_template",
           definition: "template='trial_ending_v2', dedupe_key=user_id+':trial_48h'",
+          recommended: true,
         },
         {
           label: "In-app banner + push",
@@ -90,6 +108,7 @@ function runOfflineDemoLinter(raw: string): AmbiguityIssue[] {
           label: "Async queue (< 60s SLA)",
           type: "threshold",
           definition: "execution_mode='async', max_delay_seconds=60",
+          recommended: true,
         },
       ],
     },
@@ -102,6 +121,7 @@ function runOfflineDemoLinter(raw: string): AmbiguityIssue[] {
           type: "threshold",
           schema_ref: "payments.amount_cents",
           definition: "amount_cents > 25000 AND currency = 'USD'",
+          recommended: true,
         },
         {
           label: "Over 50% of order total",

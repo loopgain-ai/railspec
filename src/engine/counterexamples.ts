@@ -199,6 +199,8 @@ function runOfflineDemoCounterexamples(graph: IntentGraph): CounterexampleCase[]
             action: "allow_future_notify",
             dedupe_key: "u123:trial_48h:new_date",
           },
+          recommended: true,
+          rationale: "Ensures users still get notified before their newly extended trial ends.",
         },
         {
           label: "Never notify same user twice",

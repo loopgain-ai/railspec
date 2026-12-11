@@ -29,7 +29,9 @@ harden an agent workflow with guardrails, or works with an `intent.yaml` file.
 3. Identify every vague adjective, metric, threshold, or unspecified action in
    `intent.raw` (e.g., *"active users"*, *"almost over"*, *"notify"*,
    *"large refunds"*, *"immediately"*), with 2–3 plain-English suggestions
-   grounded in actual workspace schema fields.
+   grounded in actual workspace schema fields (marking the single best/safest
+   option with `recommended: true` and an optional brief `rationale` so it
+   appears at the top with `(Recommended)`).
 4. **In MCP App hosts (Antigravity):** Immediately call
    `intent_open_studio(phase: "p1", specPath: ..., issues: [...])` to open the
    side pane with the ambiguous phrases highlighted and clickable suggestion
@@ -41,7 +43,9 @@ harden an agent workflow with guardrails, or works with an `intent.yaml` file.
    chat and lock it with `intent_apply_binding`.
 
 ### Phase 2 — Counterexample Loops (Lock Edge Cases & Tests)
-1. From the bound intent and schema, generate 3–5 tricky edge-case scenarios
+1. From the bound intent and schema, generate all concrete edge-case scenarios
+   required to thoroughly cover every binding, boundary condition, and failure
+   mode (as many as are genuinely needed rather than stopping at a fixed count),
    with concrete JSON `input` payloads, a plain-English `question`, and 2–3
    mutually exclusive `options` (marking the best option with
    `recommended: true` and a short `rationale`).
