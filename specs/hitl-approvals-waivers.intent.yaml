@@ -1,0 +1,311 @@
+version: '0.1'
+id: hitl-approvals-waivers
+intent:
+  raw: >-
+    Route require_approval violations to team approvers in Slack or Teams, issue tamper-proof
+    time-boxed waivers without breaking hook timeouts, prevent self-approval, and protect secrets
+    before payloads leave the laptop.
+  schema_context: |-
+    // src/ir/schema.ts
+    export const InvariantSchema = z.object({
+      id: z.string().min(1).max(64),
+      when: z.string().optional(),
+      rule: z.string().min(1).max(500),
+      on_violation: z.enum(["halt_and_alert", "block_call", "require_approval"]),
+      tools: z.array(z.string()).optional(),
+      approval: z.object({
+        route: z.string().min(1).max(128),
+        allow_self_approval: z.boolean().default(false),
+        max_waiver_ttl: z.string().default("2h"),
+        offline_fallback: z.enum(["fail_closed", "local_ask"]).default("fail_closed"),
+      }).optional(),
+    });
+
+    // src/runtime/guardrail.ts
+    export interface ToolCall {
+      tool: string;
+      payload: Record<string, unknown>;
+    }
+
+    export interface GuardrailDecision {
+      allowed: boolean;
+      action: "allow" | Invariant["on_violation"];
+      violatedInvariant?: Invariant;
+      reason: string;
+    }
+
+    export class GuardrailEngine {
+      evaluate(call: ToolCall): GuardrailDecision;
+    }
+
+    // cli/intent-cli.ts
+    function formatHookDecision(
+      format: NormalizedHookEvent["format"],
+      decision: GuardrailDecision
+    ): { output: Record<string, unknown>; exitCode: number };
+
+    // Signed Ed25519 Waiver Token (~/.railspec/waivers/<id>.json)
+    interface SignedWaiverToken {
+      waiver_id: string;
+      org_id: string;
+      repo: string;
+      invariant_id: string;
+      actor: string;
+      approver: string;
+      scope: "once" | "timeboxed";
+      payload_hash?: string;
+      expires_at: string;
+      signature: string; // ed25519-...
+    }
+  entrypoint:
+    module: src/runtime/guardrail.ts
+    function: evaluate
+bindings:
+  - id: bind-1
+    phrase: team approvers
+    start: 37
+    end: 51
+    type: entity
+    schema_ref: src/ir/schema.ts#InvariantSchema
+    definition: >-
+      Optional approval: { route, allow_self_approval, max_waiver_ttl, offline_fallback }
+      referencing a named route mapped in RailSpec Cloud UI; gracefully falls back to local
+      force_ask/ask in OSS mode
+  - id: bind-2
+    phrase: tamper-proof time-boxed waivers
+    start: 77
+    end: 108
+    type: entity
+    schema_ref: src/runtime/guardrail.ts#GuardrailEngine
+    definition: >-
+      Ed25519-signed JSON tokens in ~/.railspec/waivers/ verified locally in <1ms via Node built-in
+      node:crypto against org public key, scoped to (org, repo, invariant_id, actor, expires_at,
+      optional payload_hash)
+  - id: bind-3
+    phrase: without breaking hook timeouts
+    start: 109
+    end: 139
+    type: action
+    schema_ref: cli/intent-cli.ts#formatHookDecision
+    definition: >-
+      Dual-mode: short sync poll (up to 15s for hook, 60s for MCP proxy) for instant approvals; if
+      still pending, return clear pending ID (REQ-xxxx) and auto-cache signed waiver on approval for
+      instant retry
+  - id: bind-4
+    phrase: prevent self-approval
+    start: 141
+    end: 162
+    type: query_filter
+    schema_ref: src/runtime/guardrail.ts#GuardrailDecision
+    definition: >-
+      Enforced server-side in RailSpec Cloud on Slack/Teams click (approver_identity !==
+      requester_identity) and re-checked locally in Ed25519 waiver token (approver !== actor)
+  - id: bind-5
+    phrase: protect secrets
+    start: 168
+    end: 183
+    type: action
+    schema_ref: src/runtime/guardrail.ts#ToolCall
+    definition: >-
+      Client-side redaction before outbound HTTP: strip file contents and mask credential keys
+      (token, secret, password, api_key, auth) & secret patterns (sk-, ghp_, AKIA, JWTs), keeping
+      only rule-relevant fields
+assertions:
+  - id: edge-01
+    scenario: Offline Teams user triggers team approval rule with no cached waiver
+    binding_id: bind-1
+    input:
+      approval_route: finance-leads
+      cached_waiver_present: false
+      network_online: false
+      offline_fallback: fail_closed
+    expected:
+      action: fail_closed
+      reason: Offline and no valid waiver for team approval route 'finance-leads'
+  - id: edge-02
+    scenario: Local waiver token tampered with to extend expiry
+    binding_id: bind-2
+    input:
+      ed25519_signature_valid: false
+      expires_at_tampered: true
+      waiver_id: wvr_123
+    expected:
+      action: reject_invalid_signature_fail_closed
+      allowed: false
+  - id: edge-03
+    scenario: Single-use waiver replayed or used with a different payload
+    binding_id: bind-2
+    input:
+      actual_payload_hash: sha256-bbb
+      approved_payload_hash: sha256-aaa
+      nonce_already_used: false
+      scope: once
+    expected:
+      action: reject_payload_mismatch_or_replay
+      allowed: false
+  - id: edge-04
+    scenario: Approver responds slower than PreToolUse hook timeout window
+    binding_id: bind-3
+    input:
+      approver_response_sec: 180
+      fast_poll_timeout_sec: 15
+      source: pre_tool_use
+    expected:
+      action: return_pending_deny_with_req_id
+      hook_timed_out: false
+      request_id: REQ-4821
+  - id: edge-05
+    scenario: Requester attempts to self-approve their own Slack/Teams card
+    binding_id: bind-4
+    input:
+      allow_self_approval: false
+      approver: alex@org.com
+      requester: alex@org.com
+    expected:
+      action: reject_self_approval_ephemeral_toast
+      waiver_issued: false
+  - id: edge-06
+    scenario: Violated tool-call payload contains API keys and file contents
+    binding_id: bind-5
+    input:
+      payload:
+        amount_cents: 85000
+        authorization: Bearer sk_live_51ABC123xyz
+        content: full source file body...
+      violated_field: amount_cents
+    expected:
+      action: redact_before_outbound_http
+      sent_payload:
+        amount_cents: 85000
+        authorization: '[REDACTED]'
+        content: '[REDACTED]'
+  - id: edge-07
+    scenario: OSS user runs intent.yaml containing a Teams approval route
+    binding_id: bind-1
+    input:
+      approval_route: finance-leads
+      cloud_logged_in: false
+      mode: oss_local
+    expected:
+      action: fallback_to_local_force_ask
+      network_calls: 0
+  - id: edge-08
+    scenario: Valid waiver copied across repos, invariants, or actors
+    binding_id: bind-2
+    input:
+      actual_repo: org/prod-billing
+      signature_valid: true
+      waiver_invariant: large-refund
+      waiver_repo: org/staging-billing
+    expected:
+      action: reject_scope_mismatch
+      allowed: false
+  - id: edge-09
+    scenario: Active time-boxed waiver is revoked early in Slack/Teams
+    binding_id: bind-2
+    input:
+      expires_at_in_future: true
+      revoked_by: maria@org.com
+      revoked_in_slack: true
+      waiver_id: wvr_456
+    expected:
+      action: reject_revoked_waiver
+      allowed: false
+      local_waiver_invalidated: true
+invariants:
+  - id: inv-01
+    rule: signature_valid == true
+    on_violation: block_call
+    tools:
+      - waiver.verify
+  - id: inv-02
+    rule: is_self_approval == false
+    on_violation: block_call
+    tools:
+      - approval.decide
+      - waiver.verify
+  - id: inv-03
+    rule: ttl_seconds <= 14400
+    on_violation: block_call
+    tools:
+      - approval.decide
+      - waiver.request
+  - id: inv-04
+    rule: poll_timeout_seconds <= 15
+    on_violation: block_call
+    tools:
+      - railspec.hook
+  - id: inv-05
+    rule: redacted == true
+    on_violation: halt_and_alert
+    tools:
+      - approval.create
+  - id: inv-06
+    rule: webhook_signature_valid == true
+    on_violation: block_call
+    tools:
+      - approval.decide
+  - id: inv-07
+    rule: scope_matched == true
+    on_violation: block_call
+    tools:
+      - waiver.verify
+layout:
+  nodes:
+    - id: intent-root
+      x: 30
+      'y': 468
+    - id: bind-1
+      x: 260
+      'y': 40
+    - id: bind-2
+      x: 260
+      'y': 126
+    - id: bind-3
+      x: 260
+      'y': 212
+    - id: bind-4
+      x: 260
+      'y': 298
+    - id: bind-5
+      x: 260
+      'y': 384
+    - id: edge-01
+      x: 490
+      'y': 40
+    - id: edge-02
+      x: 490
+      'y': 126
+    - id: edge-03
+      x: 490
+      'y': 212
+    - id: edge-04
+      x: 490
+      'y': 298
+    - id: edge-05
+      x: 490
+      'y': 384
+    - id: edge-06
+      x: 490
+      'y': 470
+    - id: edge-07
+      x: 490
+      'y': 556
+    - id: inv-01
+      x: 260
+      'y': 496
+    - id: inv-02
+      x: 260
+      'y': 576
+    - id: inv-03
+      x: 260
+      'y': 656
+    - id: inv-04
+      x: 260
+      'y': 736
+    - id: inv-05
+      x: 260
+      'y': 816
+    - id: inv-06
+      x: 260
+      'y': 896

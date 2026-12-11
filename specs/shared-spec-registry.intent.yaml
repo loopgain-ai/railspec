@@ -1,0 +1,363 @@
+version: '0.1'
+id: shared-spec-registry
+intent:
+  raw: >-
+    Allow teams to share reusable packs across repos using extends, resolve them deterministically
+    offline via a lockfile, and flag baseline overrides without slowing down local hooks.
+  schema_context: |-
+    // src/ir/schema.ts
+    export const IntentGraphSchema = z.object({
+      version: z.enum(["0.1", "0.2"]),
+      kind: z.enum(["spec", "pack"]).default("spec"),
+      id: z.string(),
+      extends: z.array(z.string()).max(20).optional(),
+      intent: z.object({
+        raw: z.string().max(8000),
+        schema_context: z.string().max(32000).optional(),
+        entrypoint: EntrypointSchema.optional(),
+      }),
+      bindings: z.array(BindingSchema).max(200),
+      assertions: z.array(AssertionSchema).max(200).default([]),
+      invariants: z.array(InvariantSchema).max(200).default([]),
+      overrides: z.array(OverrideSchema).max(100).optional(),
+    });
+
+    // intent.lock.yaml
+    interface LockfilePackage {
+      id: string;
+      version: string;
+      integrity: string; // sha256-...
+      registry?: string;
+      dependencies: string[];
+    }
+
+    // src/runtime/guardrail.ts
+    export class GuardrailEngine {
+      evaluate(call: ToolCall): GuardrailDecision;
+    }
+
+    // src/engine/drift.ts
+    export function detectGraphDrift(
+      graph: IntentGraph,
+      options?: DriftCheckOptions
+    ): DriftReport;
+
+    // cli/intent-cli.ts
+    function formatHookDecision(
+      format: NormalizedHookEvent["format"],
+      decision: GuardrailDecision
+    ): { output: Record<string, unknown>; exitCode: number };
+  entrypoint:
+    module: src/ir/resolver.ts
+    function: resolveIntentGraph
+bindings:
+  - id: bind-1
+    phrase: reusable packs
+    start: 21
+    end: 35
+    type: entity
+    schema_ref: src/ir/schema.ts#IntentGraphSchema
+    definition: >-
+      kind: 'pack' in IntentGraphSchema (optional intent.raw & binding offsets; exports namespaced
+      glossary[], invariants[], assertions[])
+  - id: bind-2
+    phrase: extends
+    start: 55
+    end: 62
+    type: action
+    schema_ref: src/ir/schema.ts#IntentGraphSchema
+    definition: >-
+      Ordered array supporting local relative paths (free in OSS) and @<org>/<pack>@<semver> (Teams
+      Registry); depth-first left-to-right merge, max depth 5, cycle detection
+  - id: bind-3
+    phrase: deterministically offline
+    start: 77
+    end: 102
+    type: action
+    schema_ref: src/runtime/guardrail.ts#GuardrailEngine
+    definition: >-
+      Verify SHA-256 against intent.lock.yaml; fail closed on hash mismatch or missing cache ('Run
+      npx railspec sync'), with optional --vendor snapshot mode
+  - id: bind-4
+    phrase: baseline overrides
+    start: 128
+    end: 146
+    type: query_filter
+    schema_ref: src/engine/drift.ts#detectGraphDrift
+    definition: >-
+      Require explicit overrides[] entry with target '<pack>::<id>' and non-empty reason; railspec
+      drift emits a warning (hard un-overridable locks reserved for Enterprise)
+  - id: bind-5
+    phrase: without slowing down local hooks
+    start: 147
+    end: 179
+    type: threshold
+    schema_ref: cli/intent-cli.ts#formatHookDecision
+    definition: >-
+      Zero network I/O on railspec hook / guard hot path; read only local intent.yaml,
+      intent.lock.yaml, and ~/.railspec/cache/ in < 5ms
+assertions:
+  - id: edge-01
+    scenario: Local binding diverges from inherited org glossary definition
+    binding_id: bind-1
+    input:
+      inherited_glossary:
+        definition: last_login_at >= 7d
+        id: '@org/glossary::active-users'
+        phrase: active users
+      local_binding:
+        definition: last_login_at >= 30d
+        phrase: active users
+    expected:
+      action: allow_with_drift_warning
+      code: glossary_divergence
+  - id: edge-02
+    scenario: Two extended packs share the same local invariant ID
+    binding_id: bind-2
+    input:
+      cycle_detected: false
+      extends:
+        - '@org/git-safety@^1.0.0'
+        - '@org/sql-safety@^1.0.0'
+      pack_a_inv: inv-01
+      pack_b_inv: inv-01
+    expected:
+      action: namespace_and_merge_all
+      ids:
+        - '@org/git-safety::inv-01'
+        - '@org/sql-safety::inv-01'
+  - id: edge-03
+    scenario: Locked pack missing from local cache or fails SHA-256 check
+    binding_id: bind-3
+    input:
+      cache_file_present: false
+      lockfile_integrity: sha256-aaa
+      network_online: false
+    expected:
+      action: fail_closed
+      message: Run 'npx railspec sync' to populate cached pack
+      network_calls: 0
+  - id: edge-04
+    scenario: Baseline override submitted with blank reason
+    binding_id: bind-4
+    input:
+      baseline: true
+      override_action: disable
+      override_reason: ''
+      target: '@org/prod-safety::no-force-push'
+    expected:
+      action: reject_empty_reason
+      baseline_active: true
+      drift_warning_when_valid: true
+  - id: edge-05
+    scenario: Local extends path escapes repo root or exceeds max depth 5
+    binding_id: bind-5
+    input:
+      depth: 1
+      extends:
+        - ../../outside-repo.intent.yaml
+      hot_path: pre_tool_use
+    expected:
+      action: fail_closed
+      code: path_traversal_blocked
+      network_calls: 0
+  - id: edge-06
+    scenario: Diamond dependency requires incompatible major versions of the same base pack
+    binding_id: bind-2
+    input:
+      extends:
+        - '@org/billing@^1.0.0'
+        - '@org/security@^2.0.0'
+      transitive_deps:
+        billing: '@org/base@^1.0.0'
+        security: '@org/base@^2.0.0'
+    expected:
+      action: fail_sync_version_conflict
+      conflicting_pack: '@org/base'
+  - id: edge-07
+    scenario: Circular extends chain or self-referencing spec
+    binding_id: bind-2
+    input:
+      extends_chain:
+        - '@org/pack-a'
+        - '@org/pack-b'
+        - '@org/pack-a'
+    expected:
+      action: reject_cycle
+      cycle: '@org/pack-a -> @org/pack-b -> @org/pack-a'
+  - id: edge-08
+    scenario: Dangling override references a rule removed or renamed in newer pack version
+    binding_id: bind-4
+    input:
+      override_target: '@org/prod-safety::old-rule'
+      pack_version: 2.0.0
+      target_exists_in_pack: false
+    expected:
+      action: emit_drift_warning
+      code: dangling_override
+      fixable: true
+  - id: edge-09
+    scenario: intent.yaml adds a pack not yet recorded in intent.lock.yaml
+    binding_id: bind-3
+    input:
+      extends:
+        - '@org/new-pack@^1.0.0'
+      hot_path: pre_tool_use
+      present_in_lockfile: false
+    expected:
+      action: fail_closed
+      code: lockfile_out_of_sync
+      message: Run 'npx railspec sync' to resolve @org/new-pack@^1.0.0
+      network_calls: 0
+  - id: edge-10
+    scenario: Local relative-path extends used without an intent.lock.yaml file
+    binding_id: bind-3
+    input:
+      extends:
+        - ./shared/base.intent.yaml
+      lockfile_present: false
+      pack_type: local_relative_path
+    expected:
+      action: resolve_from_disk_no_lockfile
+      network_calls: 0
+      requires_lockfile: false
+  - id: edge-11
+    scenario: Shared pack omits intent.raw and binding character offsets
+    binding_id: bind-1
+    input:
+      bindings:
+        - definition: last_login_at >= 7d
+          id: active-users
+          phrase: active users
+          type: query_filter
+      intent_raw_present: false
+      kind: pack
+      offsets_present: false
+    expected:
+      action: validate_pass_for_pack_reject_for_spec
+      pack_valid: true
+      spec_valid: false
+invariants:
+  - id: inv-01
+    rule: depth <= 5
+    on_violation: block_call
+    tools:
+      - resolve_intent_graph
+      - registry.sync
+  - id: inv-02
+    rule: network_calls == 0
+    on_violation: halt_and_alert
+    tools:
+      - railspec.hook
+      - resolve_intent_graph
+  - id: inv-03
+    rule: extends_ref !contains '..'
+    on_violation: block_call
+    tools:
+      - resolve_intent_graph
+  - id: inv-04
+    rule: path !endsWith 'intent.lock.yaml'
+    on_violation: require_approval
+    tools:
+      - file_write
+  - id: inv-05
+    rule: command !invokes 'git push --force'
+    on_violation: block_call
+    tools:
+      - shell
+  - id: inv-06
+    rule: overwrite == false
+    on_violation: block_call
+    tools:
+      - registry.publish
+  - id: inv-07
+    rule: registry_url !startsWith 'http://'
+    on_violation: block_call
+    tools:
+      - registry.sync
+      - registry.publish
+  - id: inv-08
+    rule: command !invokes 'rm -rf'
+    on_violation: block_call
+    tools:
+      - shell
+  - id: inv-09
+    rule: extends_count <= 20
+    on_violation: block_call
+    tools:
+      - resolve_intent_graph
+      - registry.sync
+layout:
+  nodes:
+    - id: intent-root
+      x: 30
+      'y': 588
+    - id: bind-1
+      x: 260
+      'y': 40
+    - id: bind-2
+      x: 260
+      'y': 126
+    - id: bind-3
+      x: 260
+      'y': 212
+    - id: bind-4
+      x: 260
+      'y': 298
+    - id: bind-5
+      x: 260
+      'y': 384
+    - id: edge-01
+      x: 490
+      'y': 40
+    - id: edge-02
+      x: 490
+      'y': 126
+    - id: edge-03
+      x: 490
+      'y': 212
+    - id: edge-04
+      x: 490
+      'y': 298
+    - id: edge-05
+      x: 490
+      'y': 384
+    - id: edge-06
+      x: 490
+      'y': 470
+    - id: edge-07
+      x: 490
+      'y': 556
+    - id: edge-08
+      x: 490
+      'y': 642
+    - id: edge-09
+      x: 490
+      'y': 728
+    - id: inv-01
+      x: 260
+      'y': 496
+    - id: inv-02
+      x: 260
+      'y': 576
+    - id: inv-03
+      x: 260
+      'y': 656
+    - id: inv-04
+      x: 260
+      'y': 736
+    - id: inv-05
+      x: 260
+      'y': 816
+    - id: inv-06
+      x: 260
+      'y': 896
+    - id: inv-07
+      x: 260
+      'y': 976
+    - id: inv-08
+      x: 260
+      'y': 1056
+    - id: inv-09
+      x: 260
+      'y': 1136

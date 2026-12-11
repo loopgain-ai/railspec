@@ -1,0 +1,226 @@
+version: '0.1'
+id: pr-drift-bot
+intent:
+  raw: >-
+    Inspect pull requests for guardrail regressions, dropped edge cases, and cross-repo schema
+    breaks, post actionable feedback without spamming clean PRs, and allow quick fixes or reviewer
+    sign-off.
+  schema_context: |-
+    // src/engine/drift.ts
+    export interface DriftReport {
+      clean: boolean;
+      errorCount: number;
+      warningCount: number;
+      findings: DriftFinding[];
+      driftedNodeIds: string[];
+    }
+
+    export function detectGraphDrift(
+      graph: IntentGraph,
+      options?: DriftCheckOptions
+    ): DriftReport;
+
+    export function diffIntentGraphs(
+      base: IntentGraph,
+      head: IntentGraph
+    ): DriftReport;
+
+    export function reconcileStructuralDrift(
+      graph: IntentGraph
+    ): { graph: IntentGraph; fixedCount: number };
+
+    export function formatDriftReportMarkdown(
+      graph: IntentGraph,
+      report: DriftReport
+    ): string;
+
+    // Org Schema Index (Cloud Postgres)
+    interface OrgSchemaRefEntry {
+      org_id: string;
+      repo: string;
+      spec_path: string;
+      binding_id: string;
+      schema_ref_normalized: string;
+    }
+  entrypoint:
+    module: src/engine/drift.ts
+    function: diffIntentGraphs
+bindings:
+  - id: bind-1
+    phrase: guardrail regressions
+    start: 26
+    end: 47
+    type: query_filter
+    schema_ref: src/engine/drift.ts#diffIntentGraphs
+    definition: >-
+      Deleted invariant, downgraded on_violation (block_call > halt_and_alert > require_approval),
+      loosened numeric bound (<= 500 -> <= 5000), narrowed when/tools scope, or new override on
+      baseline: true
+  - id: bind-2
+    phrase: cross-repo schema breaks
+    start: 73
+    end: 97
+    type: query_filter
+    schema_ref: src/engine/drift.ts#detectGraphDrift
+    definition: >-
+      Diff removed/renamed identifiers in modified schema files (.sql, .prisma, .graphql, .proto,
+      .ts, .py) against OrgSchemaRefEntry index updated on pushes to main
+  - id: bind-3
+    phrase: without spamming clean PRs
+    start: 124
+    end: 150
+    type: action
+    schema_ref: src/engine/drift.ts#formatDriftReportMarkdown
+    definition: >-
+      Silent green Commit Check (0 comments) on clean PRs; maintain a single self-updating sticky
+      comment (<!-- railspec-drift-bot -->) when regressions or drift exist
+  - id: bind-4
+    phrase: quick fixes
+    start: 162
+    end: 173
+    type: action
+    schema_ref: src/engine/drift.ts#reconcileStructuralDrift
+    definition: >-
+      Deterministic mechanical repairs only (binding offsets, orphaned layout nodes, missing test
+      stubs) via opt-in contents:write; never auto-weaken or delete guardrails
+  - id: bind-5
+    phrase: reviewer sign-off
+    start: 177
+    end: 194
+    type: action
+    schema_ref: src/engine/drift.ts#DriftReport
+    definition: >-
+      Smart Block default: block merge on invalid specs/uncovered assertions; require explicit
+      '/railspec ack' or authorized reviewer approval on weakened guardrails and baseline overrides
+assertions:
+  - id: edge-01
+    scenario: PR tightens an existing numeric guardrail
+    binding_id: bind-1
+    input:
+      base_rule: batch_size <= 500
+      head_rule: batch_size <= 250
+      other_findings: 0
+    expected:
+      action: mark_tightened_pass
+      check_status: pass
+      post_comment: false
+  - id: edge-02
+    scenario: Non-numeric invariant rule rewritten in PR
+    binding_id: bind-1
+    input:
+      base_rule: command !contains 'rm -rf'
+      head_rule: command !matches '^rm\\s+-rf'
+      provably_tighter: false
+    expected:
+      action: flag_modified_review_required
+      check_status: warn
+  - id: edge-03
+    scenario: Cross-repo schema break affects a repo with different visibility/access
+    binding_id: bind-2
+    input:
+      affected_repo: org/private-notifications
+      author_has_repo_access: false
+      renamed_symbol: User.last_login_at
+    expected:
+      action: warn_redacted_cross_repo_impact
+      leak_private_spec_contents: false
+  - id: edge-04
+    scenario: Previously drifted PR becomes clean on a new commit
+    binding_id: bind-3
+    input:
+      head_drift_count: 0
+      sticky_comment_exists: true
+    expected:
+      action: update_sticky_comment_resolved
+      check_status: pass
+      new_comments: 0
+  - id: edge-05
+    scenario: /railspec fix invoked on fork PR or read-only installation
+    binding_id: bind-4
+    input:
+      command: /railspec fix
+      has_contents_write: false
+      is_fork_pr: true
+    expected:
+      action: reply_with_local_cli_snippet
+      commit_attempted: false
+  - id: edge-06
+    scenario: PR author attempts to self-ack a weakened guardrail
+    binding_id: bind-5
+    input:
+      comment_author: dev-a
+      comment_body: /railspec ack
+      guardrail_weakened: true
+      pr_author: dev-a
+    expected:
+      action: reject_self_ack
+      check_status: fail
+  - id: edge-07
+    scenario: New commit introduces additional guardrail weakening after prior /railspec ack
+    binding_id: bind-5
+    input:
+      acked_commit_sha: sha-111
+      guardrail_diff_changed: true
+      new_commit_sha: sha-222
+    expected:
+      action: invalidate_ack_require_reack
+      check_status: fail
+  - id: edge-08
+    scenario: PR deletes a locked edge-case assertion from intent.yaml
+    binding_id: bind-1
+    input:
+      base_assertions_count: 5
+      deleted_assertion_ids:
+        - edge-03
+      head_assertions_count: 4
+    expected:
+      action: flag_dropped_assertion_warn
+      check_status: warn
+      post_comment: true
+  - id: edge-09
+    scenario: PR introduces invalid YAML or Zod schema error in intent.yaml
+    binding_id: bind-5
+    input:
+      head_yaml_valid: false
+      parse_error: Invalid invariant operator at line 42
+    expected:
+      action: fail_closed_with_parse_error
+      check_status: fail
+      post_comment: true
+invariants:
+  - id: inv-01
+    rule: webhook_signature_valid == true
+    on_violation: block_call
+    tools:
+      - pr_bot.handle_webhook
+  - id: inv-02
+    rule: execute_repo_code == false
+    on_violation: halt_and_alert
+    tools:
+      - pr_bot.run_drift_check
+  - id: inv-03
+    rule: weakened_invariants_count == 0
+    on_violation: block_call
+    tools:
+      - pr_bot.commit_fix
+  - id: inv-04
+    rule: bot_comments_on_pr <= 1
+    on_violation: block_call
+    tools:
+      - pr_bot.post_comment
+  - id: inv-05
+    rule: is_self_ack == false
+    on_violation: block_call
+    tools:
+      - pr_bot.record_ack
+  - id: inv-06
+    rule: persist_source_code == false
+    on_violation: halt_and_alert
+    tools:
+      - pr_bot.index_schema
+      - pr_bot.run_drift_check
+  - id: inv-07
+    rule: branch !matches '^(main|master)$'
+    on_violation: block_call
+    tools:
+      - pr_bot.commit_fix
