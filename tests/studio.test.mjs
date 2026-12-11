@@ -1274,7 +1274,8 @@ test("shared MCP server isolates pushed lint issues and workspace specs across c
       restartedClient.close();
     }
 
-    // Cross-project recent-specs registry via --data-dir exposes both projects in dropdown and supports activate: true
+    // Cross-project recent-specs registry via --data-dir keeps availableSpecs strictly scoped to the active project,
+    // while exposing deduplicated project roots in recentWorkspaces for the global sidebar switcher
     const dataDir = join(tmpDir, "plugin-data");
     const dataClient = createJsonRpcClient("node", [
       "dist-mcp/guardrail-server.mjs",
@@ -1293,15 +1294,20 @@ test("shared MCP server isolates pushed lint issues and workspace specs across c
         name: "intent_open_studio",
         arguments: { specPath: specB, phase: "p1" },
       });
-      const listBoth = await dataClient.send("tools/call", {
+      const listB = await dataClient.send("tools/call", {
         name: "intent_read",
         arguments: { specPath: specB },
       });
-      const listedIds = listBoth.result.structuredContent.availableSpecs.map(
+      const listedIds = listB.result.structuredContent.availableSpecs.map(
         (s) => s.id
       );
-      assert.ok(listedIds.includes("project-a-spec"));
-      assert.ok(listedIds.includes("project-b-spec"));
+      assert.deepEqual(listedIds, ["project-b-spec"]);
+      const recentNames = listB.result.structuredContent.recentWorkspaces.map(
+        (w) => w.name
+      );
+      assert.ok(recentNames.includes("project-a"));
+      assert.ok(recentNames.includes("project-b"));
+      assert.equal(recentNames.length, 2);
 
       // Explicit switch (activate: true) changes the server's active spec so subsequent `{}` launches open project-a
       await dataClient.send("tools/call", {
@@ -1313,6 +1319,10 @@ test("shared MCP server isolates pushed lint issues and workspace specs across c
         arguments: {},
       });
       assert.equal(emptyOpen.result.structuredContent.graph.id, "project-a-spec");
+      assert.deepEqual(
+        emptyOpen.result.structuredContent.availableSpecs.map((s) => s.id),
+        ["project-a-spec"]
+      );
     } finally {
       dataClient.close();
     }

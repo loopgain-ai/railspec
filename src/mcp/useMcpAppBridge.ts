@@ -11,6 +11,8 @@ import {
   FinalAuditResultSchema,
   type IntentGraph,
   IntentGraphSchema,
+  type RecentWorkspaceEntry,
+  RecentWorkspaceEntrySchema,
   type SuggestedInvariant,
   SuggestedInvariantSchema,
   type WorkspaceSpecEntry,
@@ -38,6 +40,7 @@ export interface McpToolHydration {
   suggestedInvariants?: SuggestedInvariant[];
   finalAudit?: FinalAuditResult | null;
   availableSpecs?: WorkspaceSpecEntry[];
+  recentWorkspaces?: RecentWorkspaceEntry[];
 }
 
 export interface McpAppBridge {
@@ -47,6 +50,7 @@ export interface McpAppBridge {
   workspaceRoot: string | null;
   specPath: string | null;
   availableSpecs: WorkspaceSpecEntry[];
+  recentWorkspaces: RecentWorkspaceEntry[];
   canCallServerTools: boolean;
   canSendMessage: boolean;
   canUpdateContext: boolean;
@@ -110,6 +114,7 @@ function parseStudioPayload(
         suggestedInvariants?: unknown[];
         finalAudit?: unknown;
         availableSpecs?: unknown[];
+        recentWorkspaces?: unknown[];
         stateVersion?: number;
       }
     | undefined,
@@ -205,6 +210,15 @@ function parseStudioPayload(
     }
   }
 
+  let parsedRecentWorkspaces: RecentWorkspaceEntry[] | undefined;
+  if (Array.isArray(sc.recentWorkspaces)) {
+    parsedRecentWorkspaces = [];
+    for (const item of sc.recentWorkspaces) {
+      const check = RecentWorkspaceEntrySchema.safeParse(item);
+      if (check.success) parsedRecentWorkspaces.push(check.data);
+    }
+  }
+
   const signature = JSON.stringify({
     initialized: nextInitialized,
     workspaceRoot: nextWorkspaceRoot,
@@ -216,6 +230,7 @@ function parseStudioPayload(
     suggestedInvariants: parsedSuggestedInvariants ?? [],
     finalAudit: parsedFinalAudit ?? null,
     availableSpecs: parsedAvailableSpecs ?? [],
+    recentWorkspaces: parsedRecentWorkspaces ?? [],
   });
 
   return {
@@ -230,6 +245,7 @@ function parseStudioPayload(
       suggestedInvariants: parsedSuggestedInvariants,
       finalAudit: parsedFinalAudit,
       availableSpecs: parsedAvailableSpecs,
+      recentWorkspaces: parsedRecentWorkspaces,
     },
     signature,
   };
@@ -257,6 +273,9 @@ export function useMcpAppBridge(
   const [availableSpecs, setAvailableSpecs] = useState<WorkspaceSpecEntry[]>(
     []
   );
+  const [recentWorkspaces, setRecentWorkspaces] = useState<
+    RecentWorkspaceEntry[]
+  >([]);
   const [canCallServerTools, setCanCallServerTools] = useState(false);
   const [canSendMessage, setCanSendMessage] = useState(false);
   const [canUpdateContext, setCanUpdateContext] = useState(false);
@@ -298,6 +317,7 @@ export function useMcpAppBridge(
             suggestedInvariants?: unknown[];
             finalAudit?: unknown;
             availableSpecs?: unknown[];
+            recentWorkspaces?: unknown[];
             stateVersion?: number;
           }
         | undefined;
@@ -314,6 +334,9 @@ export function useMcpAppBridge(
       setInitialized(parsedPayload.hydration.initialized ?? true);
       if (parsedPayload.hydration.availableSpecs) {
         setAvailableSpecs(parsedPayload.hydration.availableSpecs);
+      }
+      if (parsedPayload.hydration.recentWorkspaces) {
+        setRecentWorkspaces(parsedPayload.hydration.recentWorkspaces);
       }
       onHydrateRef.current({
         ...parsedPayload.hydration,
@@ -395,6 +418,7 @@ export function useMcpAppBridge(
               suggestedInvariants?: unknown[];
               finalAudit?: unknown;
               availableSpecs?: unknown[];
+              recentWorkspaces?: unknown[];
               stateVersion?: number;
             }
           | undefined;
@@ -408,6 +432,9 @@ export function useMcpAppBridge(
           }
           if (parsedPayload.hydration.availableSpecs) {
             setAvailableSpecs(parsedPayload.hydration.availableSpecs);
+          }
+          if (parsedPayload.hydration.recentWorkspaces) {
+            setRecentWorkspaces(parsedPayload.hydration.recentWorkspaces);
           }
         }
         if (typeof sc?.yaml === "string") {
@@ -469,6 +496,7 @@ export function useMcpAppBridge(
               suggestedInvariants?: unknown[];
               finalAudit?: unknown;
               availableSpecs?: unknown[];
+              recentWorkspaces?: unknown[];
               stateVersion?: number;
             }
           | undefined;
@@ -490,6 +518,9 @@ export function useMcpAppBridge(
         setInitialized(parsedPayload.hydration.initialized ?? true);
         if (parsedPayload.hydration.availableSpecs) {
           setAvailableSpecs(parsedPayload.hydration.availableSpecs);
+        }
+        if (parsedPayload.hydration.recentWorkspaces) {
+          setRecentWorkspaces(parsedPayload.hydration.recentWorkspaces);
         }
         onHydrateRef.current({
           ...parsedPayload.hydration,
@@ -749,6 +780,7 @@ export function useMcpAppBridge(
       workspaceRoot,
       specPath,
       availableSpecs,
+      recentWorkspaces,
       canCallServerTools,
       canSendMessage,
       canUpdateContext,
@@ -776,6 +808,7 @@ export function useMcpAppBridge(
       workspaceRoot,
       specPath,
       availableSpecs,
+      recentWorkspaces,
       canCallServerTools,
       canSendMessage,
       canUpdateContext,
