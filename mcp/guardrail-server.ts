@@ -182,6 +182,16 @@ const BUILTIN_TOOLS: McpToolDefinition[] = [
                     },
                     schema_ref: { type: "string" },
                     definition: { type: "string" },
+                    recommended: {
+                      type: "boolean",
+                      description:
+                        "Set true on the single AI-recommended option for this phrase; shown at the top with (Recommended) in the headline.",
+                    },
+                    rationale: {
+                      type: "string",
+                      description:
+                        "Optional brief reason why this option is recommended.",
+                    },
                   },
                   required: ["label", "type", "definition"],
                 },
@@ -1764,8 +1774,18 @@ export class GuardrailMcpServer {
                 if (!parsed.success) continue;
                 const start = rawText.indexOf(parsed.data.phrase);
                 if (start === -1) continue;
+                const sortedSuggestions = [...parsed.data.suggestions].sort(
+                  (a, b) => {
+                    const aRec =
+                      Boolean(a.recommended) || /\(recommended\)/i.test(a.label);
+                    const bRec =
+                      Boolean(b.recommended) || /\(recommended\)/i.test(b.label);
+                    return Number(bRec) - Number(aRec);
+                  }
+                );
                 nextIssues.push({
                   ...parsed.data,
+                  suggestions: sortedSuggestions,
                   start,
                   end: start + parsed.data.phrase.length,
                 });

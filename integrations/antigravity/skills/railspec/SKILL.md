@@ -29,7 +29,9 @@ harden an agent workflow with guardrails, or works with an `intent.yaml` file.
 3. Identify every vague adjective, metric, threshold, or unspecified action in
    `intent.raw` (e.g., *"active users"*, *"almost over"*, *"notify"*,
    *"large refunds"*, *"immediately"*), with 2–3 plain-English suggestions
-   grounded in actual workspace schema fields.
+   grounded in actual workspace schema fields (marking the single best/safest
+   option with `recommended: true` and an optional brief `rationale` so it
+   appears at the top with `(Recommended)`).
 4. **In MCP App hosts (Antigravity):** Immediately call
    `intent_open_studio(phase: "p1", specPath: ..., issues: [...])` to open the
    side pane with the ambiguous phrases highlighted and clickable suggestion
@@ -43,9 +45,10 @@ harden an agent workflow with guardrails, or works with an `intent.yaml` file.
 ### Phase 2 — Counterexample Loops (Lock Edge Cases & Tests)
 1. From the bound intent, existing `assertions[]`, and workspace schemas/code,
    generate a **comprehensive, non-redundant** set of tricky edge-case scenarios
-   (do not artificially cap at 3–5—cover **every** binding with at least 1–2
-   scenarios plus cross-binding interactions). Systematically sweep relevant
-   failure modes: boundary/off-by-one values, null/empty/malformed inputs,
+   (as many as are genuinely needed rather than stopping at a fixed count—cover
+   **every** binding with at least 1–2 scenarios plus cross-binding
+   interactions). Systematically sweep relevant failure modes:
+   boundary/off-by-one values, null/empty/malformed inputs,
    retries/idempotency/duplicates, concurrency/stale state,
    timezone/currency/unit mismatches, permission/role bypasses, and
    partial/upstream failures. Give each case concrete JSON `input` payloads, a

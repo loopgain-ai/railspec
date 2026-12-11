@@ -18,10 +18,21 @@ Claude Code, OpenAI Codex, and Cursor).
   `guardrail_get_audit_log`) or the `railspec` CLI (`npm run railspec --
   validate|compile|drift|guard|hook`).
 - **Pre-flight & post-flight contract loop:** Follow the `railspec` skill: bind
-  ambiguous terms first, resolve a comprehensive set of concrete edge cases
-  covering every binding and failure mode into `assertions[]`, compile runnable
-  tests, enforce hard `invariants[]` across all risky surfaces, and run
+  ambiguous terms first, resolve all required concrete edge cases covering every
+  binding and failure mode into `assertions[]`, compile runnable tests, enforce
+  hard `invariants[]` across all risky surfaces, and run
   `intent_check_drift` / `railspec drift` before finishing.
 - **Hard guardrails:** Never bypass `invariants[]` in `intent.yaml`. All tool
   calls evaluated by `GuardrailEngine` or `PreToolUse` hooks (`railspec hook`)
   must satisfy the declared boundaries.
+
+## Releases & Subscriber Updates
+- Whenever cutting a new RailSpec release (`vX.Y.Z`) or shipping a notable
+  update, **always ask the user** whether it should be sent as an update email
+  to the `RailSpec` Resend segment.
+- Never send a subscriber broadcast automatically without explicit user
+  approval.
+- Use the shared RailSpec email template in `server/subscribe-email.ts`
+  (`buildReleaseUpdateEmail`) and `scripts/send-release-email.mjs` (`--preview`,
+  `--test <email>`, `--draft`, or `--send`) so every update email matches the
+  `railspec.dev` design and sends from `RailSpec <updates@railspec.dev>`.

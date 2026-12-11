@@ -79,6 +79,36 @@ export function CounterexamplePanel({
     onAssertionsChange(assertions.filter((a) => a.id !== id));
   }
 
+  function acceptAllRecommended() {
+    const existingIds = new Set(assertions.map((a) => a.id));
+    const existingScenarios = new Set(
+      assertions.map((a) => normalizeScenario(a.scenario))
+    );
+    const toAdd: Assertion[] = [];
+    for (const c of orderedCases) {
+      if (
+        existingIds.has(c.id) ||
+        existingScenarios.has(normalizeScenario(c.scenario))
+      ) {
+        continue;
+      }
+      const rec = c.options.find((o) => o.recommended);
+      if (!rec) continue;
+      existingIds.add(c.id);
+      existingScenarios.add(normalizeScenario(c.scenario));
+      toAdd.push({
+        id: c.id,
+        scenario: c.scenario,
+        ...(c.binding_id ? { binding_id: c.binding_id } : {}),
+        input: c.input,
+        expected: rec.expected,
+      });
+    }
+    if (toAdd.length > 0) {
+      onAssertionsChange([...assertions, ...toAdd]);
+    }
+  }
+
   const normalizeScenario = (s: string) => s.trim().toLowerCase();
   const findLockedAssertion = (c: CounterexampleCase) =>
     assertions.find(
@@ -109,6 +139,9 @@ export function CounterexamplePanel({
   const standaloneLockedAssertions = assertions.filter(
     (a) => !caseIds.has(a.id) && !caseScenarios.has(normalizeScenario(a.scenario))
   );
+  const openRecommendedCount = orderedCases.filter(
+    (c) => !findLockedAssertion(c) && c.options.some((o) => o.recommended)
+  ).length;
   const bindingLabels = new Map(graph.bindings.map((b) => [b.id, b.phrase]));
 
   return (
@@ -137,6 +170,16 @@ export function CounterexamplePanel({
           ) : null}
         </div>
         <div className="flex flex-wrap gap-2">
+          {openRecommendedCount > 0 && (
+            <button
+              type="button"
+              onClick={acceptAllRecommended}
+              className="text-xs px-3 py-1.5 rounded bg-emerald-600 hover:bg-emerald-500 font-medium text-white transition"
+              title="Lock the AI-recommended option for all unresolved edge cases"
+            >
+              ✓ Accept All Recommended ({openRecommendedCount})
+            </button>
+          )}
           {onDelegateToHostAgent && (
             <button
               onClick={onDelegateToHostAgent}
@@ -144,7 +187,7 @@ export function CounterexamplePanel({
             >
               {assertions.length > 0
                 ? "Probe More Edge Cases"
-                : "Ask Agent to Probe (No API Key)"}
+                : "Ask Agent to Probe"}
             </button>
           )}
           {!isRealProjectMode && (
@@ -170,7 +213,7 @@ export function CounterexamplePanel({
       {cases.length === 0 && assertions.length === 0 && (
         <p className="text-xs text-zinc-500">
           {onDelegateToHostAgent
-            ? "Click 'Ask Agent to Probe (No API Key)' to generate tailored edge cases from your bindings and workspace schemas."
+            ? "Click 'Ask Agent to Probe' to generate tailored edge cases from your bindings and workspace schemas."
             : "Generate tricky scenarios to turn hidden assumptions into verifiable pass/fail assertions."}
         </p>
       )}
@@ -235,17 +278,17 @@ export function CounterexamplePanel({
                           isSelected
                             ? "bg-emerald-600 border-emerald-500 text-white font-medium"
                             : opt.recommended
-                              ? "bg-zinc-900 border-indigo-500/60 text-zinc-200 hover:border-indigo-400"
+                              ? "bg-zinc-900 border-emerald-500/50 text-zinc-200 hover:border-emerald-400"
                               : "bg-zinc-900 border-zinc-700 text-zinc-300 hover:border-violet-400"
                         }`}
                       >
                         <span>{opt.label}</span>
                         {opt.recommended && (
                           <span
-                            className={`text-[10px] font-medium px-1.5 py-0.5 rounded ${
+                            className={`text-[10px] font-semibold px-1.5 py-0.5 rounded ${
                               isSelected
                                 ? "bg-emerald-700/80 text-emerald-100"
-                                : "bg-indigo-500/20 text-indigo-300"
+                                : "bg-emerald-500/15 text-emerald-400"
                             }`}
                           >
                             Recommended

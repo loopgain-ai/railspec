@@ -7,18 +7,21 @@ const UPSTREAM_MAX_TOKENS = 2048;
 const CounterexampleOptionSchema = z.object({
   label: z.string().max(300),
   expected: z.record(z.string(), z.unknown()),
+  recommended: z.boolean().optional(),
+  rationale: z.string().max(500).optional(),
 });
 
 const CounterexampleCaseSchema = z.object({
   id: z.string().max(64),
   scenario: z.string().max(500),
   question: z.string().max(1000),
+  binding_id: z.string().max(64).optional(),
   input: z.record(z.string(), z.unknown()),
   options: z.array(CounterexampleOptionSchema).min(2).max(6),
 });
 
 const CounterexampleResponseSchema = z.object({
-  cases: z.array(CounterexampleCaseSchema).min(1).max(20),
+  cases: z.array(CounterexampleCaseSchema).min(1).max(30),
 });
 
 const LINT_SYSTEM_PROMPT = `You are an Ambiguity Linter for software specifications.
@@ -35,19 +38,21 @@ Return STRICT JSON matching this shape:
           "label": "Short human label",
           "type": "query_filter | threshold | action | entity | custom",
           "schema_ref": "optional table.column or tool name",
-          "definition": "exact unambiguous rule or expression"
+          "definition": "exact unambiguous rule or expression",
+          "recommended": true,
+          "rationale": "optional brief reason why this option is recommended"
         }
       ]
     }
   ]
 }
-Provide 2-3 concrete suggestions per issue. Never overlap phrases.`;
+Provide 2-3 concrete suggestions per issue. Mark the single best/safest suggestion for each issue with "recommended": true (and put it first). Never overlap phrases.`;
 
 const COUNTEREXAMPLE_SYSTEM_PROMPT = `You are a Formal Verification & Edge-Case Engineer.
-Given a user's IntentGraph (raw intent, resolved bindings, existing assertions, and optional schema), generate a comprehensive, non-redundant set of tricky, realistic edge-case scenarios that expose hidden assumptions or boundary conditions.
+Given a user's IntentGraph (raw intent, resolved bindings, existing assertions, and optional schema), generate all tricky, realistic edge-case scenarios required to thoroughly cover every binding, boundary condition, and failure mode (as many as are genuinely needed, without stopping at an arbitrary count).
 
 Coverage rules:
-- Do not artificially cap at 3–5 cases; include as many as the spec genuinely needs (covering every binding with at least 1–2 scenarios plus cross-binding interactions).
+- Cover every binding with at least 1–2 scenarios plus cross-binding interactions.
 - Systematically sweep relevant failure modes: boundary/off-by-one thresholds, null/empty/malformed inputs, retries/idempotency/duplicates, concurrency/stale state, timezone/currency/unit mismatches, permission/role bypasses, and partial/upstream failures.
 - Skip scenarios already covered by existing assertions[].
 - Before returning, self-check that no binding or critical failure mode is left uncovered.
@@ -59,15 +64,16 @@ Return STRICT JSON matching this shape:
       "id": "edge-01",
       "scenario": "Short title of the edge case",
       "question": "Clear question asking the user what should happen",
+      "binding_id": "optional binding id like bind-1",
       "input": { "key": "concrete example values" },
       "options": [
-        { "label": "Short action label", "expected": { "action": "skip", "reason": "..." } },
+        { "label": "Short action label", "expected": { "action": "skip", "reason": "..." }, "recommended": true, "rationale": "brief reason why this is safest" },
         { "label": "Alternative label", "expected": { "action": "notify", "template": "..." } }
       ]
     }
   ]
 }
-Keep inputs concrete and options mutually exclusive (2-3 options per case).`;
+Keep inputs concrete and options mutually exclusive (2-3 options per case), marking the safest/best option with "recommended": true.`;
 
 const ProxyRequestSchema = z.discriminatedUnion("task", [
   z.object({

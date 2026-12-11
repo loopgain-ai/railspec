@@ -114,6 +114,8 @@ export const AmbiguitySuggestionSchema = z.object({
   type: BindingTypeSchema,
   schema_ref: z.string().max(500).optional(),
   definition: z.string().max(2000),
+  recommended: z.boolean().optional(),
+  rationale: z.string().max(500).optional(),
 });
 
 export const AmbiguityIssueSchema = z.object({
