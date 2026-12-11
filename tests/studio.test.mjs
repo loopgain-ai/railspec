@@ -716,7 +716,7 @@ test("security regressions: GuardrailEngine, Vitest escaping, YAML limits, LLM p
       );
     }
   );
-  assert.equal(capturedBody.max_tokens, 2048);
+  assert.equal(capturedBody.max_tokens, 4096);
   assert.equal(hasSignal, true);
 
   // 4. MCP proxy defaults to enforce-only (no self-bypass), redacts audit log, declares CSP
@@ -1121,9 +1121,16 @@ test("shared MCP server isolates pushed lint issues and workspace specs across c
             reason: "Escalation target and SLA unspecified",
             suggestions: [
               {
+                label: "Queue for callback review",
+                type: "action",
+                definition: "enqueue_triage_callback = true",
+              },
+              {
                 label: "Transfer before LLM (< 1s)",
                 type: "action",
                 definition: "bypass_llm = true AND transfer_to = '911_or_triage'",
+                recommended: true,
+                rationale: "Avoids LLM latency on safety-critical calls",
               },
             ],
           },
@@ -1143,6 +1150,18 @@ test("shared MCP server isolates pushed lint issues and workspace specs across c
     });
     assert.equal(openB.result.structuredContent.graph.id, "project-b-spec");
     assert.equal(openB.result.structuredContent.issues.length, 2);
+    assert.equal(
+      openB.result.structuredContent.issues[0].suggestions[0].label,
+      "Transfer before LLM (< 1s)"
+    );
+    assert.equal(
+      openB.result.structuredContent.issues[0].suggestions[0].recommended,
+      true
+    );
+    assert.equal(
+      openB.result.structuredContent.issues[0].suggestions[0].rationale,
+      "Avoids LLM latency on safety-critical calls"
+    );
 
     // Workspace A's open Studio pane polls intent_read for specA (simulating the 2.5s interval)
     const pollA = await client.send("tools/call", {
@@ -1255,7 +1274,8 @@ test("shared MCP server isolates pushed lint issues and workspace specs across c
       restartedClient.close();
     }
 
-    // Cross-project recent-specs registry via --data-dir exposes both projects in dropdown and supports activate: true
+    // Cross-project recent-specs registry via --data-dir keeps availableSpecs strictly scoped to the active project,
+    // while exposing deduplicated project roots in recentWorkspaces for the global sidebar switcher
     const dataDir = join(tmpDir, "plugin-data");
     const dataClient = createJsonRpcClient("node", [
       "dist-mcp/guardrail-server.mjs",
@@ -1274,15 +1294,20 @@ test("shared MCP server isolates pushed lint issues and workspace specs across c
         name: "intent_open_studio",
         arguments: { specPath: specB, phase: "p1" },
       });
-      const listBoth = await dataClient.send("tools/call", {
+      const listB = await dataClient.send("tools/call", {
         name: "intent_read",
         arguments: { specPath: specB },
       });
-      const listedIds = listBoth.result.structuredContent.availableSpecs.map(
+      const listedIds = listB.result.structuredContent.availableSpecs.map(
         (s) => s.id
       );
-      assert.ok(listedIds.includes("project-a-spec"));
-      assert.ok(listedIds.includes("project-b-spec"));
+      assert.deepEqual(listedIds, ["project-b-spec"]);
+      const recentNames = listB.result.structuredContent.recentWorkspaces.map(
+        (w) => w.name
+      );
+      assert.ok(recentNames.includes("project-a"));
+      assert.ok(recentNames.includes("project-b"));
+      assert.equal(recentNames.length, 2);
 
       // Explicit switch (activate: true) changes the server's active spec so subsequent `{}` launches open project-a
       await dataClient.send("tools/call", {
@@ -1294,6 +1319,10 @@ test("shared MCP server isolates pushed lint issues and workspace specs across c
         arguments: {},
       });
       assert.equal(emptyOpen.result.structuredContent.graph.id, "project-a-spec");
+      assert.deepEqual(
+        emptyOpen.result.structuredContent.availableSpecs.map((s) => s.id),
+        ["project-a-spec"]
+      );
     } finally {
       dataClient.close();
     }

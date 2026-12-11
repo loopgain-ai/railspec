@@ -192,6 +192,8 @@ export const AmbiguitySuggestionSchema = z.object({
   type: BindingTypeSchema,
   schema_ref: z.string().max(500).optional(),
   definition: z.string().max(2000),
+  recommended: z.boolean().optional(),
+  rationale: z.string().max(500).optional(),
 });
 
 export const AmbiguityIssueSchema = z.object({
@@ -267,3 +269,12 @@ export const WorkspaceSpecEntrySchema = z.object({
 });
 
 export type WorkspaceSpecEntry = z.infer<typeof WorkspaceSpecEntrySchema>;
+
+export const RecentWorkspaceEntrySchema = z.object({
+  workspaceRoot: z.string(),
+  name: z.string(),
+  specPath: z.string().nullable(),
+  active: z.boolean(),
+});
+
+export type RecentWorkspaceEntry = z.infer<typeof RecentWorkspaceEntrySchema>;

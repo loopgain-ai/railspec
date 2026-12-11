@@ -59,7 +59,7 @@ test("subscribe handler validates emails, traps honeypot, and creates Resend con
   );
   assert.equal(unconfigured.status, 503);
 
-  // Happy path calls POST https://api.resend.com/contacts with segment ID
+  // Happy path calls POST /contacts then sends RailSpec confirmation email from @railspec.dev
   const calls = [];
   const okFetch = async (url, init) => {
     calls.push({ url, init });
@@ -72,7 +72,8 @@ test("subscribe handler validates emails, traps honeypot, and creates Resend con
   );
   assert.equal(okRes.status, 200);
   assert.equal(okRes.body.ok, true);
-  assert.equal(calls.length, 1);
+  assert.match(String(okRes.body.message), /confirmation email/i);
+  assert.equal(calls.length, 2);
   assert.equal(calls[0].url, "https://api.resend.com/contacts");
   assert.equal(calls[0].init.method, "POST");
   assert.equal(calls[0].init.headers.Authorization, "Bearer re_live_key");
@@ -81,6 +82,40 @@ test("subscribe handler validates emails, traps honeypot, and creates Resend con
     unsubscribed: false,
     segments: [{ id: "seg_railspec" }],
   });
+  assert.equal(calls[1].url, "https://api.resend.com/emails");
+  assert.equal(calls[1].init.method, "POST");
+  const emailPayload = JSON.parse(calls[1].init.body);
+  assert.equal(emailPayload.from, "RailSpec <updates@railspec.dev>");
+  assert.deepEqual(emailPayload.to, ["alice@example.com"]);
+  assert.match(emailPayload.subject, /RailSpec/);
+  assert.match(emailPayload.html, /#09090b/);
+  assert.match(emailPayload.html, /https:\/\/railspec\.dev\/logo-email\.png/);
+  assert.match(emailPayload.html, /railspec\.dev/);
+  assert.doesNotMatch(emailPayload.html, /loopgain\.ai/i);
+  assert.match(emailPayload.text, /railspec\.dev/);
+});
+
+test("subscribe handler still succeeds if confirmation email delivery fails transiently", async () => {
+  const { handleSubscribeRequest } = await loadTsModule("server/subscribe.ts");
+
+  let callIndex = 0;
+  const partialFetch = async () => {
+    callIndex += 1;
+    if (callIndex === 1) {
+      return new Response(JSON.stringify({ id: "cnt_2" }), { status: 200 });
+    }
+    return new Response(JSON.stringify({ message: "Temporary error" }), {
+      status: 500,
+    });
+  };
+
+  const res = await handleSubscribeRequest(
+    { email: "bob@example.com" },
+    { apiKey: "re_live_key", segmentId: "seg_railspec" },
+    partialFetch
+  );
+  assert.equal(res.status, 200);
+  assert.equal(res.body.ok, true);
 });
 
 test("subscribe handler adds existing Resend contact to segment on duplicate 409", async () => {
@@ -187,4 +222,38 @@ test("Cloudflare Pages Function functions/api/subscribe.ts delegates to handleFe
     env: {},
   });
   assert.equal(res.status, 405);
+});
+
+test("buildReleaseUpdateEmail reuses the RailSpec layout with broadcast unsubscribe and HTML escaping", async () => {
+  const { buildReleaseUpdateEmail } = await loadTsModule(
+    "server/subscribe-email.ts"
+  );
+
+  const broadcast = buildReleaseUpdateEmail({
+    version: "0.1.2",
+    summary: "Faster drift checks & <safe> escaping.",
+    highlights: [
+      { title: "Drift engine", detail: "2x faster structural checks." },
+      { title: "Guardrails", detail: "New token-aware shell rules." },
+    ],
+  });
+
+  assert.equal(broadcast.subject, "RailSpec v0.1.2 is out");
+  assert.match(broadcast.html, /https:\/\/railspec\.dev\/logo-email\.png/);
+  assert.match(broadcast.html, /RELEASE V0\.1\.2/);
+  assert.match(broadcast.html, /&lt;safe&gt;/);
+  assert.match(broadcast.html, /\{\{\{RESEND_UNSUBSCRIBE_URL\}\}\}/);
+  assert.match(
+    broadcast.html,
+    /https:\/\/github\.com\/loopgain-ai\/railspec\/releases\/tag\/v0\.1\.2/
+  );
+  assert.doesNotMatch(broadcast.html, /loopgain\.ai/i);
+
+  const preview = buildReleaseUpdateEmail({
+    version: "v0.1.2",
+    summary: "Preview summary.",
+    highlights: [{ title: "Item", detail: "Detail" }],
+    isBroadcast: false,
+  });
+  assert.doesNotMatch(preview.html, /\{\{\{RESEND_UNSUBSCRIBE_URL\}\}\}/);
 });

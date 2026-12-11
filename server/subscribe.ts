@@ -1,6 +1,12 @@
+import {
+  buildConfirmationEmail,
+  DEFAULT_FROM_EMAIL,
+} from "./subscribe-email";
+
 export interface SubscribeConfig {
   apiKey?: string;
   segmentId?: string;
+  fromEmail?: string;
 }
 
 export interface SubscribeResult {
@@ -13,7 +19,9 @@ const REQUEST_TIMEOUT_MS = 10_000;
 const MAX_EMAIL_LENGTH = 254;
 const EMAIL_PATTERN = /^[^\s@<>(),;:\\"[\]]+@[^\s@<>(),;:\\"[\]]+\.[^\s@<>(),;:\\"[\]]{2,}$/;
 
-const SUCCESS_MESSAGE = "You're subscribed to RailSpec updates.";
+const SUCCESS_MESSAGE =
+  "You're subscribed to RailSpec updates. Check your inbox for a confirmation email.";
+const ALREADY_SUBSCRIBED_MESSAGE = "You're subscribed to RailSpec updates.";
 
 export function normalizeAndValidateEmail(raw: unknown): string | null {
   if (typeof raw !== "string") return null;
@@ -109,7 +117,38 @@ export async function handleSubscribeRequest(
     );
 
     if (createRes.ok) {
-      return { status: 200, body: { ok: true, message: SUCCESS_MESSAGE } };
+      const fromEmail = config.fromEmail?.trim() || DEFAULT_FROM_EMAIL;
+      const emailContent = buildConfirmationEmail();
+      let confirmationSent = false;
+      try {
+        const sendRes = await fetchWithTimeout(
+          fetchImpl,
+          `${RESEND_API_BASE}/emails`,
+          {
+            method: "POST",
+            headers,
+            body: JSON.stringify({
+              from: fromEmail,
+              to: [email],
+              subject: emailContent.subject,
+              html: emailContent.html,
+              text: emailContent.text,
+            }),
+          }
+        );
+        confirmationSent = sendRes.ok;
+      } catch {
+        confirmationSent = false;
+      }
+      return {
+        status: 200,
+        body: {
+          ok: true,
+          message: confirmationSent
+            ? SUCCESS_MESSAGE
+            : ALREADY_SUBSCRIBED_MESSAGE,
+        },
+      };
     }
 
     if (createRes.status === 429) {
@@ -133,12 +172,18 @@ export async function handleSubscribeRequest(
       );
 
       if (addSegmentRes.ok) {
-        return { status: 200, body: { ok: true, message: SUCCESS_MESSAGE } };
+        return {
+          status: 200,
+          body: { ok: true, message: ALREADY_SUBSCRIBED_MESSAGE },
+        };
       }
 
       const addErrText = await addSegmentRes.text().catch(() => "");
       if (isAlreadyExistsError(addSegmentRes.status, addErrText)) {
-        return { status: 200, body: { ok: true, message: SUCCESS_MESSAGE } };
+        return {
+          status: 200,
+          body: { ok: true, message: ALREADY_SUBSCRIBED_MESSAGE },
+        };
       }
     }
 

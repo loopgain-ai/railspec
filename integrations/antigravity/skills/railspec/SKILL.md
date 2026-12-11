@@ -26,10 +26,15 @@ harden an agent workflow with guardrails, or works with an `intent.yaml` file.
    TypeScript interfaces, OpenAPI specs, or `intent.yaml`).
 2. Read the active spec via MCP tool `intent_read` (or create one with
    `railspec init` / `intent_write`).
-3. Identify every vague adjective, metric, threshold, or unspecified action in
-   `intent.raw` (e.g., *"active users"*, *"almost over"*, *"notify"*,
-   *"large refunds"*, *"immediately"*), with 2–3 plain-English suggestions
-   grounded in actual workspace schema fields.
+3. Exhaustively identify **every** vague adjective, metric, threshold,
+   ambiguous entity/scope, or unspecified action in `intent.raw` (do not cap at
+   3–5—return as many as are genuinely ambiguous, e.g., *"active users"*,
+   *"almost over"*, *"notify"*, *"large refunds"*, *"immediately"*), with 2–3
+   plain-English suggestions grounded in actual workspace schema fields
+   (marking the single best/safest option with `recommended: true` and an
+   optional brief `rationale` so it appears at the top with `(Recommended)`).
+   Self-check the entire `intent.raw` text before presenting so no ambiguous
+   wording is left unbound.
 4. **In MCP App hosts (Antigravity):** Immediately call
    `intent_open_studio(phase: "p1", specPath: ..., issues: [...])` to open the
    side pane with the ambiguous phrases highlighted and clickable suggestion
@@ -41,10 +46,19 @@ harden an agent workflow with guardrails, or works with an `intent.yaml` file.
    chat and lock it with `intent_apply_binding`.
 
 ### Phase 2 — Counterexample Loops (Lock Edge Cases & Tests)
-1. From the bound intent and schema, generate 3–5 tricky edge-case scenarios
-   with concrete JSON `input` payloads, a plain-English `question`, and 2–3
-   mutually exclusive `options` (marking the best option with
-   `recommended: true` and a short `rationale`).
+1. From the bound intent, existing `assertions[]`, and workspace schemas/code,
+   generate a **comprehensive, non-redundant** set of tricky edge-case scenarios
+   (as many as are genuinely needed rather than stopping at a fixed count—cover
+   **every** binding with at least 1–2 scenarios plus cross-binding
+   interactions). Systematically sweep relevant failure modes:
+   boundary/off-by-one values, null/empty/malformed inputs,
+   retries/idempotency/duplicates, concurrency/stale state,
+   timezone/currency/unit mismatches, permission/role bypasses, and
+   partial/upstream failures. Give each case concrete JSON `input` payloads, a
+   `binding_id`, a plain-English `question`, and 2–3 mutually exclusive
+   `options` (marking the best option with `recommended: true` and a short
+   `rationale`), and self-check for uncovered bindings or failure modes before
+   presenting them.
 2. **In MCP App hosts (Antigravity):** Push them directly into the side pane
    via `intent_open_studio(phase: "p2", counterexamples: [...])` so the user
    clicks each outcome visually (auto-saving into `assertions[]`).
@@ -56,8 +70,12 @@ harden an agent workflow with guardrails, or works with an `intent.yaml` file.
    implementing production code.
 
 ### Phase 3 — Deterministic Runtime Guardrails (Enforce Hard Boundaries)
-1. Identify high-stakes boundaries (spend limits, batch caps, forbidden tools,
-   protected shell commands/paths, approval gates).
+1. Systematically sweep every risky or side-effecting surface in the spec and
+   codebase (do not cap at 3–5): destructive shell commands, protected/sensitive
+   file paths and secrets, destructive DB/API/external calls, spend/batch/rate
+   caps, environment-gated (`when:`) rules, and approval gates. Skip rules
+   already covered by active `invariants[]` and self-check that no
+   side-effecting tool or spec boundary is left unguarded.
 2. **In MCP App hosts (Antigravity):** Push tailored guardrail suggestions
    directly into the side pane via
    `intent_open_studio(phase: "p3", suggestedInvariants: [...])` (with plain-English

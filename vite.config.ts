@@ -153,6 +153,7 @@ export default defineConfig(({ mode }) => {
   const subscribeConfig: SubscribeConfig = {
     apiKey: env.RESEND_API_KEY,
     segmentId: env.RESEND_SEGMENT_ID ?? env.RESEND_AUDIENCE_ID,
+    fromEmail: env.RESEND_FROM_EMAIL,
   };
 
   return {

@@ -22,7 +22,11 @@ import {
   parseIntentYaml,
   saveGraphToStorage,
 } from "./ir/io";
-import { getLlmProxyStatus, lintIntent } from "./engine/linter";
+import {
+  getLlmProxyStatus,
+  lintIntent,
+  sortLintSuggestions,
+} from "./engine/linter";
 import {
   compileToAgentMarkdown,
   compileToPytest,
@@ -369,7 +373,7 @@ export default function App({ onBackToHome, initialPhase }: AppProps = {}) {
       ok
         ? {
             kind: "info",
-            text: "Asked host agent to lint ambiguities against workspace schemas (no API key needed).",
+            text: "Asked host agent to lint ambiguities against workspace schemas.",
           }
         : { kind: "error", text: "Host declined sending a message." }
     );
@@ -381,7 +385,7 @@ export default function App({ onBackToHome, initialPhase }: AppProps = {}) {
       ok
         ? {
             kind: "info",
-            text: "Asked host agent to probe edge-case counterexamples (no API key needed).",
+            text: "Asked host agent to probe edge-case counterexamples.",
           }
         : { kind: "error", text: "Host declined sending a message." }
     );
@@ -709,7 +713,7 @@ export default function App({ onBackToHome, initialPhase }: AppProps = {}) {
               </span>
               {mcp.isConnected ? (
                 <span className="text-[10px] font-mono px-2 py-0.5 rounded-full border bg-indigo-500/15 border-indigo-500/40 text-indigo-300">
-                  Host Agent Connected (No API Key)
+                  Host Agent Connected
                 </span>
               ) : (
                 proxyStatus && (
@@ -762,6 +766,40 @@ export default function App({ onBackToHome, initialPhase }: AppProps = {}) {
           <div className="flex flex-wrap items-center gap-2">
             {isRealProjectMode ? (
               <>
+                {!mcp.canSendMessage &&
+                  mcp.recentWorkspaces.length > 1 &&
+                  mcp.canCallServerTools && (
+                    <select
+                      value={mcp.workspaceRoot ?? ""}
+                      onChange={async (e) => {
+                        const nextRoot = e.target.value;
+                        const target = mcp.recentWorkspaces.find(
+                          (w) => w.workspaceRoot === nextRoot
+                        );
+                        if (!target?.specPath) return;
+                        const ok = await mcp.switchSpec(target.specPath);
+                        if (ok) {
+                          setNotice({
+                            kind: "info",
+                            text: `Switched project to ${target.name}.`,
+                          });
+                        }
+                      }}
+                      aria-label="Switch project"
+                      title="Switch project"
+                      className="text-xs px-2.5 py-1.5 rounded-md bg-zinc-900 border border-zinc-700 hover:border-indigo-400 text-zinc-200 font-mono max-w-[180px]"
+                    >
+                      {mcp.recentWorkspaces.map((w) => (
+                        <option
+                          key={w.workspaceRoot}
+                          value={w.workspaceRoot}
+                          disabled={!w.specPath && !w.active}
+                        >
+                          {w.name}
+                        </option>
+                      ))}
+                    </select>
+                  )}
                 {mcp.availableSpecs.length > 0 && mcp.canCallServerTools && (
                   <select
                     value={mcp.specPath ?? ""}
@@ -780,15 +818,10 @@ export default function App({ onBackToHome, initialPhase }: AppProps = {}) {
                     className="text-xs px-2.5 py-1.5 rounded-md bg-zinc-900 border border-zinc-700 hover:border-indigo-400 text-zinc-200 font-mono max-w-[280px]"
                   >
                     {!mcp.specPath && (
-                      <option value="">
-                        {mcp.workspaceRoot
-                          ? `[${mcp.workspaceRoot.split("/").pop()}] (no intent.yaml)`
-                          : "(no active spec)"}
-                      </option>
+                      <option value="">(no intent.yaml)</option>
                     )}
                     {mcp.availableSpecs.map((s) => (
                       <option key={s.path} value={s.path}>
-                        {s.workspace ? `[${s.workspace}] ` : ""}
                         {s.relativePath}
                       </option>
                     ))}
@@ -1106,7 +1139,7 @@ export default function App({ onBackToHome, initialPhase }: AppProps = {}) {
                           onClick={handleHostLint}
                           className="text-xs px-3 py-1 rounded bg-indigo-600 hover:bg-indigo-500 font-medium text-white"
                         >
-                          Lint with Host Agent (No API Key)
+                          Lint with Host Agent
                         </button>
                       )}
                       {!isRealProjectMode && (
@@ -1154,30 +1187,57 @@ export default function App({ onBackToHome, initialPhase }: AppProps = {}) {
                       </button>
                     </div>
                     <div className="space-y-2">
-                      {activeIssue.suggestions.map((s, i) => (
-                        <button
-                          key={i}
-                          onClick={() =>
-                            applyBinding(
-                              activeIssue,
-                              s.type,
-                              s.definition,
-                              s.schema_ref
-                            )
-                          }
-                          className="w-full text-left p-2.5 rounded-lg bg-zinc-950 border border-zinc-800 hover:border-indigo-500"
-                        >
-                          <div className="flex justify-between text-xs font-medium">
-                            <span>{s.label}</span>
-                            <span className="font-mono text-indigo-400">
-                              {s.type}
-                            </span>
-                          </div>
-                          <code className="text-xs text-zinc-400">
-                            {s.definition}
-                          </code>
-                        </button>
-                      ))}
+                      {sortLintSuggestions(activeIssue.suggestions).map(
+                        (s, i) => {
+                          const isRecommended =
+                            Boolean(s.recommended) ||
+                            /\(recommended\)/i.test(s.label);
+                          const cleanLabel = s.label
+                            .replace(/\s*\(recommended\)\s*/gi, " ")
+                            .trim();
+                          return (
+                            <button
+                              key={i}
+                              onClick={() =>
+                                applyBinding(
+                                  activeIssue,
+                                  s.type,
+                                  s.definition,
+                                  s.schema_ref
+                                )
+                              }
+                              title={s.rationale}
+                              className={`w-full text-left p-2.5 rounded-lg bg-zinc-950 border transition ${
+                                isRecommended
+                                  ? "border-emerald-500/50 hover:border-emerald-400"
+                                  : "border-zinc-800 hover:border-indigo-500"
+                              }`}
+                            >
+                              <div className="flex justify-between gap-2 text-xs font-medium">
+                                <span>
+                                  {cleanLabel}
+                                  {isRecommended && (
+                                    <span className="ml-1.5 px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-400 font-semibold">
+                                      (Recommended)
+                                    </span>
+                                  )}
+                                </span>
+                                <span className="font-mono text-indigo-400 shrink-0">
+                                  {s.type}
+                                </span>
+                              </div>
+                              <code className="text-xs text-zinc-400">
+                                {s.definition}
+                              </code>
+                              {s.rationale && (
+                                <p className="text-[11px] text-zinc-500 mt-1">
+                                  {s.rationale}
+                                </p>
+                              )}
+                            </button>
+                          );
+                        }
+                      )}
                     </div>
                     <div className="flex gap-2">
                       <input
@@ -1290,7 +1350,7 @@ export default function App({ onBackToHome, initialPhase }: AppProps = {}) {
                         if (ok) {
                           setNotice({
                             kind: "info",
-                            text: "Asked host agent to suggest tailored guardrails (no API key needed).",
+                            text: "Asked host agent to suggest tailored guardrails.",
                           });
                         }
                       }

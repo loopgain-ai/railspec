@@ -27,6 +27,7 @@ import {
   type IntentGraph,
   IntentGraphSchema,
   InvariantSchema,
+  type RecentWorkspaceEntry,
   type SuggestedInvariant,
   SuggestedInvariantSchema,
   type WorkspaceSpecEntry,
@@ -182,6 +183,16 @@ const BUILTIN_TOOLS: McpToolDefinition[] = [
                     },
                     schema_ref: { type: "string" },
                     definition: { type: "string" },
+                    recommended: {
+                      type: "boolean",
+                      description:
+                        "Set true on the single AI-recommended option for this phrase; shown at the top with (Recommended) in the headline.",
+                    },
+                    rationale: {
+                      type: "string",
+                      description:
+                        "Optional brief reason why this option is recommended.",
+                    },
                   },
                   required: ["label", "type", "definition"],
                 },
@@ -1234,7 +1245,8 @@ export class GuardrailMcpServer {
       counterexamples: [] as CounterexampleCase[],
       suggestedInvariants: [] as SuggestedInvariant[],
       finalAudit: null as FinalAuditResult | null,
-      availableSpecs: this.listWorkspaceSpecs(workspaceRoot, null, true),
+      availableSpecs: this.listWorkspaceSpecs(workspaceRoot, null),
+      recentWorkspaces: this.listRecentWorkspaces(workspaceRoot, null),
       stateVersion: 1,
     };
   }
@@ -1278,10 +1290,44 @@ export class GuardrailMcpServer {
     }
   }
 
+  private listRecentWorkspaces(
+    activeRootDir = this.rootDir,
+    activeSpecPath: string | null = this.specPath
+  ): RecentWorkspaceEntry[] {
+    const entries: RecentWorkspaceEntry[] = [];
+    const seenRoots = new Set<string>();
+    const canonicalActiveRoot = canonicalizePath(activeRootDir);
+    const activeCanonicalSpec = activeSpecPath
+      ? canonicalizePath(activeSpecPath)
+      : findSpecInRoot(canonicalActiveRoot);
+
+    seenRoots.add(canonicalActiveRoot);
+    entries.push({
+      workspaceRoot: canonicalActiveRoot,
+      name: basename(canonicalActiveRoot) || canonicalActiveRoot,
+      specPath: activeCanonicalSpec,
+      active: true,
+    });
+
+    for (const recentPath of this.loadRecentSpecPaths()) {
+      const otherRoot = canonicalizePath(this.inferWorkspaceRoot(recentPath));
+      if (seenRoots.has(otherRoot)) continue;
+      seenRoots.add(otherRoot);
+      const preferredSpec = findSpecInRoot(otherRoot) ?? recentPath;
+      entries.push({
+        workspaceRoot: otherRoot,
+        name: basename(otherRoot) || otherRoot,
+        specPath: preferredSpec,
+        active: false,
+      });
+    }
+
+    return entries;
+  }
+
   private listWorkspaceSpecs(
     rootDir = this.rootDir,
-    activeSpecPath: string | null = this.specPath,
-    includeRecent = true
+    activeSpecPath: string | null = this.specPath
   ): WorkspaceSpecEntry[] {
     const entries: WorkspaceSpecEntry[] = [];
     const seen = new Set<string>();
@@ -1353,24 +1399,6 @@ export class GuardrailMcpServer {
         activeCanonical,
         basename(activeCanonical) === "intent.yaml" ? "repo" : "feature"
       );
-    }
-
-    // Include recently opened specs from other workspaces so Studio's dropdown can switch projects in one click
-    if (includeRecent) {
-      for (const recentPath of this.loadRecentSpecPaths()) {
-        if (seen.has(recentPath)) continue;
-        const otherRoot = this.inferWorkspaceRoot(recentPath);
-        const otherWorkspace = basename(otherRoot);
-        const isRepo =
-          basename(recentPath) === "intent.yaml" ||
-          basename(recentPath) === "intent.yml";
-        addFile(
-          recentPath,
-          isRepo ? "repo" : "feature",
-          otherRoot,
-          otherRoot === rootDir ? undefined : otherWorkspace
-        );
-      }
     }
 
     return entries;
@@ -1550,6 +1578,7 @@ export class GuardrailMcpServer {
       suggestedInvariants: state.pushedInvariants,
       finalAudit: state.pushedFinalAudit,
       availableSpecs: this.listWorkspaceSpecs(rootDir, specPath),
+      recentWorkspaces: this.listRecentWorkspaces(rootDir, specPath),
       stateVersion: state.stateVersion,
     };
   }
@@ -1764,8 +1793,18 @@ export class GuardrailMcpServer {
                 if (!parsed.success) continue;
                 const start = rawText.indexOf(parsed.data.phrase);
                 if (start === -1) continue;
+                const sortedSuggestions = [...parsed.data.suggestions].sort(
+                  (a, b) => {
+                    const aRec =
+                      Boolean(a.recommended) || /\(recommended\)/i.test(a.label);
+                    const bRec =
+                      Boolean(b.recommended) || /\(recommended\)/i.test(b.label);
+                    return Number(bRec) - Number(aRec);
+                  }
+                );
                 nextIssues.push({
                   ...parsed.data,
+                  suggestions: sortedSuggestions,
                   start,
                   end: start + parsed.data.phrase.length,
                 });
@@ -1858,11 +1897,7 @@ export class GuardrailMcpServer {
               this.specPath && isWithinRoot(this.specPath, targetRoot)
                 ? this.specPath
                 : null;
-            const specs = this.listWorkspaceSpecs(
-              targetRoot,
-              activeForRoot,
-              false
-            );
+            const specs = this.listWorkspaceSpecs(targetRoot, activeForRoot);
             return ok({
               content: [
                 {
