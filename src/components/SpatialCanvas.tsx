@@ -26,7 +26,7 @@ interface VisualNode {
 
 const NODE_WIDTH = 176;
 const NODE_HEIGHT = 56;
-const MIN_ZOOM = 0.4;
+const MIN_ZOOM = 0.2;
 const MAX_ZOOM = 2.0;
 
 const COLORS: Record<VisualNode["kind"], string> = {
@@ -57,6 +57,8 @@ export function SpatialCanvas({
   onNavigatePhase,
 }: Props) {
   const containerRef = useRef<HTMLDivElement>(null);
+  const userAdjustedViewRef = useRef(false);
+  const lastGraphIdRef = useRef(graph.id);
 
   const [pan, setPan] = useState({ x: 0, y: 0 });
   const [zoom, setZoom] = useState(1);
@@ -243,6 +245,7 @@ export function SpatialCanvas({
   }
 
   function zoomBy(delta: number) {
+    userAdjustedViewRef.current = true;
     if (!containerRef.current) {
       setZoom((prev) => clampZoom(prev + delta));
       return;
@@ -269,6 +272,7 @@ export function SpatialCanvas({
       return;
     }
     const rect = containerRef.current.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return;
     const minX = Math.min(...targetNodes.map((n) => n.x));
     const minY = Math.min(...targetNodes.map((n) => n.y));
     const maxX = Math.max(...targetNodes.map((n) => n.x + NODE_WIDTH));
@@ -294,10 +298,12 @@ export function SpatialCanvas({
   }
 
   function fitToView() {
+    userAdjustedViewRef.current = false;
     fitNodesToView(nodes);
   }
 
   function handleAutoLayout() {
+    userAdjustedViewRef.current = false;
     const next = nodes.map((n) => {
       const pos = defaultPositions.get(n.id) ?? { x: n.x, y: n.y };
       return { id: n.id, x: pos.x, y: pos.y };
@@ -306,12 +312,36 @@ export function SpatialCanvas({
     fitNodesToView(next);
   }
 
+  // Default to "fit" view on mount, spec switch, and container resize until user pans/zooms/drags
+  useEffect(() => {
+    if (lastGraphIdRef.current !== graph.id) {
+      lastGraphIdRef.current = graph.id;
+      userAdjustedViewRef.current = false;
+    }
+    if (!userAdjustedViewRef.current) {
+      fitNodesToView(nodes);
+    }
+  }, [graph.id, nodes]);
+
+  useEffect(() => {
+    const el = containerRef.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(() => {
+      if (!userAdjustedViewRef.current) {
+        fitNodesToView(nodes);
+      }
+    });
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [nodes]);
+
   useEffect(() => {
     const el = containerRef.current;
     if (!el) return;
     const onWheel = (e: globalThis.WheelEvent) => {
       e.preventDefault();
       e.stopPropagation();
+      userAdjustedViewRef.current = true;
       const rect = el.getBoundingClientRect();
       const mouseX = e.clientX - rect.left;
       const mouseY = e.clientY - rect.top;
@@ -374,6 +404,7 @@ export function SpatialCanvas({
       );
       if (!draggingNode.moved && dist < 4) return;
       if (!draggingNode.moved) {
+        userAdjustedViewRef.current = true;
         setDraggingNode((prev) => (prev ? { ...prev, moved: true } : null));
       }
       const rect = containerRef.current.getBoundingClientRect();
@@ -395,6 +426,7 @@ export function SpatialCanvas({
       const dx = e.clientX - panning.startClientX;
       const dy = e.clientY - panning.startClientY;
       if (!panning.moved && Math.hypot(dx, dy) >= 3) {
+        userAdjustedViewRef.current = true;
         setPanning((prev) => (prev ? { ...prev, moved: true } : null));
       }
       setPan({
@@ -573,11 +605,12 @@ export function SpatialCanvas({
           <button
             type="button"
             onClick={() => {
+              userAdjustedViewRef.current = true;
               setZoom(1);
               setPan({ x: 0, y: 0 });
             }}
             className="text-[11px] font-mono px-2 py-1 rounded bg-zinc-950 border border-zinc-800 hover:border-zinc-600 text-zinc-300 min-w-[48px]"
-            title="Reset zoom & pan"
+            title="Reset zoom to 100%"
           >
             {Math.round(zoom * 100)}%
           </button>

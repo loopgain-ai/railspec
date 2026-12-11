@@ -49,7 +49,13 @@ Return STRICT JSON matching this shape:
 Provide 2-3 concrete suggestions per issue. Mark the single best/safest suggestion for each issue with "recommended": true (and put it first). Never overlap phrases.`;
 
 const COUNTEREXAMPLE_SYSTEM_PROMPT = `You are a Formal Verification & Edge-Case Engineer.
-Given a user's IntentGraph (raw intent, resolved bindings, and optional schema), generate all tricky, realistic edge-case scenarios required to thoroughly cover every binding, boundary condition, and failure mode (as many as are genuinely needed, without stopping at an arbitrary count).
+Given a user's IntentGraph (raw intent, resolved bindings, existing assertions, and optional schema), generate all tricky, realistic edge-case scenarios required to thoroughly cover every binding, boundary condition, and failure mode (as many as are genuinely needed, without stopping at an arbitrary count).
+
+Coverage rules:
+- Cover every binding with at least 1–2 scenarios plus cross-binding interactions.
+- Systematically sweep relevant failure modes: boundary/off-by-one thresholds, null/empty/malformed inputs, retries/idempotency/duplicates, concurrency/stale state, timezone/currency/unit mismatches, permission/role bypasses, and partial/upstream failures.
+- Skip scenarios already covered by existing assertions[].
+- Before returning, self-check that no binding or critical failure mode is left uncovered.
 
 Return STRICT JSON matching this shape:
 {
@@ -195,6 +201,7 @@ export async function handleLlmProxyRequest(
               {
                 intent: req.graph.intent,
                 bindings: req.graph.bindings,
+                assertions: req.graph.assertions,
               },
               null,
               2
