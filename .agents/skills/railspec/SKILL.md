@@ -26,12 +26,15 @@ harden an agent workflow with guardrails, or works with an `intent.yaml` file.
    TypeScript interfaces, OpenAPI specs, or `intent.yaml`).
 2. Read the active spec via MCP tool `intent_read` (or create one with
    `railspec init` / `intent_write`).
-3. Identify every vague adjective, metric, threshold, or unspecified action in
-   `intent.raw` (e.g., *"active users"*, *"almost over"*, *"notify"*,
-   *"large refunds"*, *"immediately"*), with 2–3 plain-English suggestions
-   grounded in actual workspace schema fields (marking the single best/safest
-   option with `recommended: true` and an optional brief `rationale` so it
-   appears at the top with `(Recommended)`).
+3. Exhaustively identify **every** vague adjective, metric, threshold,
+   ambiguous entity/scope, or unspecified action in `intent.raw` (do not cap at
+   3–5—return as many as are genuinely ambiguous, e.g., *"active users"*,
+   *"almost over"*, *"notify"*, *"large refunds"*, *"immediately"*), with 2–3
+   plain-English suggestions grounded in actual workspace schema fields
+   (marking the single best/safest option with `recommended: true` and an
+   optional brief `rationale` so it appears at the top with `(Recommended)`).
+   Self-check the entire `intent.raw` text before presenting so no ambiguous
+   wording is left unbound.
 4. **In MCP App hosts (Antigravity):** Immediately call
    `intent_open_studio(phase: "p1", specPath: ..., issues: [...])` to open the
    side pane with the ambiguous phrases highlighted and clickable suggestion

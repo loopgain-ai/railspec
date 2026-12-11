@@ -2,7 +2,7 @@ import { z } from "zod";
 import { IntentGraphSchema, LintResponseSchema } from "../src/ir/schema";
 
 const UPSTREAM_TIMEOUT_MS = 15_000;
-const UPSTREAM_MAX_TOKENS = 2048;
+const UPSTREAM_MAX_TOKENS = 4096;
 
 const CounterexampleOptionSchema = z.object({
   label: z.string().max(300),
@@ -26,7 +26,8 @@ const CounterexampleResponseSchema = z.object({
 
 const LINT_SYSTEM_PROMPT = `You are an Ambiguity Linter for software specifications.
 Analyze the user's plain-English intent and optional schema context.
-Find vague words, undefined thresholds, ambiguous nouns, or unspecified actions (e.g., "active users", "almost over", "notify", "recent", "fast").
+Exhaustively find EVERY ambiguous phrase in the intent — vague words, undefined thresholds, ambiguous nouns/entities, implicit scopes, or unspecified actions (e.g., "active users", "almost over", "notify", "recent", "fast") — as many as are genuinely ambiguous, without stopping at an arbitrary count (do not cap at 3-5).
+Before returning, self-check the entire intent from start to finish so no ambiguous wording is missed.
 Return STRICT JSON matching this shape:
 {
   "issues": [
@@ -174,7 +175,7 @@ export async function handleLlmProxyRequest(
     typeof config.maxTokens === "number" &&
     Number.isFinite(config.maxTokens) &&
     config.maxTokens > 0
-      ? Math.min(4096, Math.floor(config.maxTokens))
+      ? Math.min(8192, Math.floor(config.maxTokens))
       : UPSTREAM_MAX_TOKENS;
   const timeoutMs =
     typeof config.timeoutMs === "number" &&
