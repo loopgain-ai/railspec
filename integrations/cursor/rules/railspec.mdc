@@ -12,7 +12,10 @@ When creating or modifying `intent.yaml` or implementing a feature backed by a
 RailSpec contract (no external `LLM_API_KEY` needed):
 
 1. Call `intent_read(specPath)` to inspect existing `bindings[]`, `assertions[]`, and `invariants[]`.
-2. Bind any ambiguous terms to concrete schema fields (`file#symbol` or `table.column`) using `intent_apply_binding`.
+2. Exhaustively identify and bind every ambiguous term in `intent.raw` (do not
+   cap at 3–5; cover every vague term, undefined threshold, ambiguous
+   entity/scope, and unspecified action) to concrete schema fields
+   (`file#symbol` or `table.column`) using `intent_apply_binding`.
 3. Propose a comprehensive, non-redundant set of concrete edge-case
    counterexamples covering every binding and failure mode (boundaries,
    null/empty, retries/idempotency, stale state, permissions, upstream

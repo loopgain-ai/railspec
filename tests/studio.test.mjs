@@ -716,7 +716,7 @@ test("security regressions: GuardrailEngine, Vitest escaping, YAML limits, LLM p
       );
     }
   );
-  assert.equal(capturedBody.max_tokens, 2048);
+  assert.equal(capturedBody.max_tokens, 4096);
   assert.equal(hasSignal, true);
 
   // 4. MCP proxy defaults to enforce-only (no self-bypass), redacts audit log, declares CSP

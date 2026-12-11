@@ -613,7 +613,7 @@ export function useMcpAppBridge(
         ? `specPath: ${JSON.stringify(specPathRef.current)}, `
         : "";
       return sendUserText(
-        `Run RailSpec Phase 1 (Typed NL) on spec \`${graph.id}\`${specPathRef.current ? ` (\`${specPathRef.current}\`)` : ""}:\n\n> ${graph.intent.raw}\n\nInspect workspace schemas, identify ambiguous phrases with 2–3 plain-English suggestions each (mark the single best/safest suggestion for each phrase with \`recommended: true\` and an optional brief \`rationale\`), and push them directly into the side pane via \`intent_open_studio(${pathArg}phase: "p1", issues: [...])\` so I can click and bind them visually.`
+        `Run RailSpec Phase 1 (Typed NL) on spec \`${graph.id}\`${specPathRef.current ? ` (\`${specPathRef.current}\`)` : ""}:\n\n> ${graph.intent.raw}\n\nInspect workspace schemas, exhaustively identify EVERY ambiguous phrase in \`intent.raw\` (vague adjectives, undefined thresholds, ambiguous entities/scopes, or unspecified actions — as many as are genuinely ambiguous, without capping at 3–5), with 2–3 plain-English suggestions each (mark the single best/safest suggestion for each phrase with \`recommended: true\` and an optional brief \`rationale\`). Self-check the entire intent before returning so no ambiguous wording is left unbound, then push them directly into the side pane via \`intent_open_studio(${pathArg}phase: "p1", issues: [...])\` so I can click and bind them visually.`
       );
     },
     [sendUserText]
