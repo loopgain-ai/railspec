@@ -28,6 +28,15 @@ import {
   type GuardrailDecision,
   GuardrailEngine,
 } from "../src/runtime/guardrail";
+import {
+  isRegistryRef,
+  normalizeSafeLocalExtendsPath,
+} from "../src/ir/resolver";
+import {
+  publishPack,
+  resolveSpecFromDisk,
+  syncRegistryPacks,
+} from "./registry-client";
 
 const STARTER_TEMPLATES: Record<string, IntentGraph> = {
   "trial-expiry-notifier": {
@@ -409,17 +418,21 @@ function formatHookDecision(
 }
 
 function printHelp() {
-  console.log(`RailSpec CLI (Executable Intent · IR v0.1)
+  console.log(`RailSpec CLI (Executable Intent · IR v0.2)
 
 Usage:
   railspec init [--template trial-expiry-notifier|refund-approval] [--out intent.yaml]
-  railspec validate [--spec intent.yaml]
-  railspec compile [--spec intent.yaml] [--format yaml|md|vitest] [--out <file>]
-  railspec drift [--spec intent.yaml] [--tests <file>] [--schema <file>] [--fix] [--report [file]]
+  railspec validate [--spec intent.yaml] [--all]
+  railspec resolve [--spec intent.yaml] [--format json|yaml]
+  railspec use <pack-or-path> [--spec intent.yaml] [--vendor]
+  railspec sync [--spec intent.yaml] [--vendor] [--registry https://...]
+  railspec publish <pack.intent.yaml> --version <semver> [--registry https://...]
+  railspec compile [--spec intent.yaml] [--format yaml|md|vitest|pytest] [--out <file>]
+  railspec drift [--spec intent.yaml] [--all] [--tests <file>] [--schema <file>] [--fix] [--report [file]]
   railspec guard [--spec intent.yaml] --tool <name> [--payload '<json>']
   railspec hook [--spec intent.yaml] [--format auto|antigravity|claude|raw]
   railspec mcp [--spec intent.yaml] [--root <dir>] [--enforce-only] [-- <upstream-mcp-cmd> ...]
-  railspec setup <antigravity|claude|codex|cursor> [--install <dir>] [--force]
+  railspec setup <antigravity|claude|claude-desktop|codex|cursor> [--install <dir>] [--force]
 `);
 }
 
@@ -691,7 +704,7 @@ function runSetup(
   }
 }
 
-function main() {
+async function main() {
   const [command, ...rest] = process.argv.slice(2);
   if (!command || command === "--help" || command === "-h") {
     printHelp();
@@ -765,6 +778,130 @@ function main() {
             2
           )
         );
+        break;
+      }
+
+      case "resolve": {
+        const { flags } = parseFlags(rest);
+        const specPath =
+          typeof flags.spec === "string"
+            ? flags.spec
+            : process.env.RAILSPEC_SPEC_PATH ||
+              process.env.INTENT_SPEC_PATH ||
+              "intent.yaml";
+        const resolved = resolveSpecFromDisk(specPath);
+        if (flags.format === "yaml") {
+          process.stdout.write(`${compileToYaml(resolved.graph)}\n`);
+        } else {
+          console.log(JSON.stringify(resolved, null, 2));
+        }
+        break;
+      }
+
+      case "use": {
+        const { flags, positional } = parseFlags(rest);
+        const targetRef = positional[0];
+        if (!targetRef) {
+          throw new Error(
+            "Provide a pack or local path to extend, e.g. 'railspec use @org/prod-safety@^1.0.0' or 'railspec use ./shared/base.intent.yaml'."
+          );
+        }
+        const specPath = resolve(
+          typeof flags.spec === "string" ? flags.spec : "intent.yaml"
+        );
+        const graph = loadSpec(specPath);
+        if (!isRegistryRef(targetRef)) {
+          normalizeSafeLocalExtendsPath(targetRef);
+        }
+        const currentExtends = graph.extends ?? [];
+        const nextExtends = currentExtends.includes(targetRef)
+          ? currentExtends
+          : [...currentExtends, targetRef];
+        const nextGraph: IntentGraph = {
+          ...graph,
+          version: "0.2",
+          extends: nextExtends,
+        };
+        writeFileSync(specPath, compileToYaml(nextGraph), "utf8");
+        if (isRegistryRef(targetRef)) {
+          const synced = await syncRegistryPacks({
+            specPath,
+            vendor: flags.vendor === true,
+            registryUrl:
+              typeof flags.registry === "string" ? flags.registry : undefined,
+          });
+          console.log(
+            JSON.stringify(
+              {
+                specPath,
+                added: targetRef,
+                synced: synced.synced,
+                lockfilePath: synced.lockfilePath,
+              },
+              null,
+              2
+            )
+          );
+        } else {
+          const resolved = resolveSpecFromDisk(specPath);
+          console.log(
+            JSON.stringify(
+              {
+                specPath,
+                added: targetRef,
+                packTrace: resolved.packTrace,
+                effectiveInvariants: resolved.effectiveInvariants.length,
+              },
+              null,
+              2
+            )
+          );
+        }
+        break;
+      }
+
+      case "sync": {
+        const { flags } = parseFlags(rest);
+        const specPath = resolve(
+          typeof flags.spec === "string" ? flags.spec : "intent.yaml"
+        );
+        const result = await syncRegistryPacks({
+          specPath,
+          vendor: flags.vendor === true,
+          registryUrl:
+            typeof flags.registry === "string" ? flags.registry : undefined,
+        });
+        console.log(
+          JSON.stringify(
+            {
+              specPath,
+              lockfilePath: result.lockfilePath,
+              synced: result.synced,
+            },
+            null,
+            2
+          )
+        );
+        break;
+      }
+
+      case "publish": {
+        const { flags, positional } = parseFlags(rest);
+        const packPath = positional[0];
+        const version = typeof flags.version === "string" ? flags.version : "";
+        if (!packPath || !version) {
+          throw new Error(
+            "Usage: railspec publish <pack.intent.yaml> --version <semver> [--registry https://...]"
+          );
+        }
+        const result = await publishPack({
+          packPath,
+          version,
+          overwrite: flags.overwrite === true,
+          registryUrl:
+            typeof flags.registry === "string" ? flags.registry : undefined,
+        });
+        console.log(JSON.stringify(result, null, 2));
         break;
       }
 
@@ -904,10 +1041,14 @@ function main() {
             : undefined;
 
         const specWorkspaceRoot = dirname(specPath);
+        const resolved = graph.extends?.length
+          ? resolveSpecFromDisk(specPath)
+          : undefined;
         const report = detectGraphDrift(graph, {
           compiledTestText,
           workspaceSchemaText,
           readWorkspaceFile: makeWorkspaceFileReader(specWorkspaceRoot),
+          resolved,
         });
 
         let reportPath: string | undefined;
@@ -961,8 +1102,8 @@ function main() {
             : process.env.RAILSPEC_SPEC_PATH ||
               process.env.INTENT_SPEC_PATH ||
               "intent.yaml";
-        const graph = loadSpec(specPath);
-        const engine = new GuardrailEngine(graph.invariants);
+        const resolved = resolveSpecFromDisk(specPath);
+        const engine = new GuardrailEngine(resolved.graph.invariants);
 
         let tool = typeof flags.tool === "string" ? flags.tool : "";
         let payload: Record<string, unknown> = {};
@@ -1066,7 +1207,7 @@ function main() {
 
         let graph: IntentGraph;
         try {
-          graph = loadSpec(specPath);
+          graph = resolveSpecFromDisk(specPath).graph;
         } catch (err) {
           const denyDecision: GuardrailDecision = {
             allowed: false,

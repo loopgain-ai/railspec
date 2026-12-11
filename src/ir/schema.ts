@@ -16,11 +16,12 @@ export const BindingTypeSchema = z.enum([
 export const BindingSchema = z.object({
   id: z.string().min(1).max(64),
   phrase: z.string().min(1).max(500),
-  start: z.number().int().nonnegative(),
-  end: z.number().int().nonnegative(),
+  start: z.number().int().nonnegative().optional(),
+  end: z.number().int().nonnegative().optional(),
   type: BindingTypeSchema,
   schema_ref: z.string().max(500).optional(),
   definition: z.string().min(1).max(2000),
+  from: z.string().min(1).max(256).optional(),
 });
 
 // Phase 2: Counterexample Loops
@@ -54,8 +55,28 @@ export const InvariantSchema = z.object({
     }),
   on_violation: z.enum(["halt_and_alert", "block_call", "require_approval"]),
   required: z.boolean().optional(),
+  baseline: z.boolean().optional(),
   tools: z.array(z.string().min(1).max(128)).max(50).optional(),
 });
+
+export const OverrideSchema = z.object({
+  target: z
+    .string()
+    .min(1)
+    .max(256)
+    .refine((val) => val.includes("::"), {
+      message: "Override target must be namespaced as `<pack-id>::<rule-id>`",
+    }),
+  action: z.enum(["replace", "disable"]),
+  reason: z
+    .string()
+    .trim()
+    .min(1, "Override reason must be non-empty")
+    .max(1000),
+});
+
+export const PACK_ID_REGEX =
+  /^(@[a-zA-Z0-9][a-zA-Z0-9_-]{0,31}\/[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}|[a-zA-Z0-9][a-zA-Z0-9_-]{0,63})$/;
 
 // Phase 4: Spatial Canvas
 export const LayoutNodeSchema = z.object({
@@ -87,26 +108,83 @@ export const EntrypointSchema = z.object({
     ),
 });
 
-export const IntentGraphSchema = z.object({
-  version: z.literal("0.1"),
-  id: z
+export const IntentGraphSchema = z
+  .object({
+    version: z.enum(["0.1", "0.2"]),
+    kind: z.enum(["spec", "pack"]).optional(),
+    id: z
+      .string()
+      .regex(
+        PACK_ID_REGEX,
+        "id must be a valid spec ID or scoped pack ID (e.g. 'my-spec' or '@org/prod-safety')"
+      ),
+    description: z.string().max(1000).optional(),
+    extends: z.array(z.string().min(1).max(256)).max(20).optional(),
+    intent: z
+      .object({
+        raw: z.string().max(8000),
+        schema_context: z.string().max(32000).optional(),
+        entrypoint: EntrypointSchema.optional(),
+      })
+      .optional(),
+    bindings: z.array(BindingSchema).max(200).default([]),
+    assertions: z.array(AssertionSchema).max(200).default([]),
+    invariants: z.array(InvariantSchema).max(200).default([]),
+    overrides: z.array(OverrideSchema).max(100).optional(),
+    layout: z.object({ nodes: z.array(LayoutNodeSchema).max(500) }).optional(),
+  })
+  .superRefine((data, ctx) => {
+    const isPack = data.kind === "pack";
+    if (!isPack) {
+      if (!SAFE_ID_REGEX.test(data.id)) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ["id"],
+          message:
+            "id must start with an alphanumeric character and contain only letters, numbers, hyphens, or underscores (max 64 chars)",
+        });
+      }
+      if (!data.intent || typeof data.intent.raw !== "string") {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ["intent", "raw"],
+          message: "intent.raw is required for kind: 'spec'",
+        });
+      }
+      for (let i = 0; i < data.bindings.length; i++) {
+        const b = data.bindings[i];
+        if (typeof b.start !== "number" || typeof b.end !== "number") {
+          ctx.addIssue({
+            code: z.ZodIssueCode.custom,
+            path: ["bindings", i],
+            message:
+              "Binding start and end character offsets are required for kind: 'spec'",
+          });
+        }
+      }
+    }
+  });
+
+export const LockfilePackageSchema = z.object({
+  id: z.string().min(1).max(128),
+  version: z.string().min(1).max(64),
+  integrity: z
     .string()
-    .regex(
-      SAFE_ID_REGEX,
-      "id must start with an alphanumeric character and contain only letters, numbers, hyphens, or underscores (max 64 chars)"
-    ),
-  intent: z.object({
-    raw: z.string().max(8000),
-    schema_context: z.string().max(32000).optional(),
-    entrypoint: EntrypointSchema.optional(),
-  }),
-  bindings: z.array(BindingSchema).max(200),
-  assertions: z.array(AssertionSchema).max(200).default([]),
-  invariants: z.array(InvariantSchema).max(200).default([]),
-  layout: z.object({ nodes: z.array(LayoutNodeSchema).max(500) }).optional(),
+    .regex(/^sha256-[a-f0-9]{64}$/i, "integrity must be a sha256 hex digest"),
+  registry: z.string().max(500).optional(),
+  dependencies: z.array(z.string().min(1).max(256)).max(20).default([]),
+});
+
+export const LockfileSchema = z.object({
+  lockfileVersion: z.literal(1),
+  resolvedAt: z.string().min(1).max(100),
+  packages: z.record(z.string(), LockfilePackageSchema),
 });
 
 export type Binding = z.infer<typeof BindingSchema>;
+export type Override = z.infer<typeof OverrideSchema>;
+export type LockfilePackage = z.infer<typeof LockfilePackageSchema>;
+export type Lockfile = z.infer<typeof LockfileSchema>;
 export type IntentGraph = z.infer<typeof IntentGraphSchema>;
 
 export const AmbiguitySuggestionSchema = z.object({

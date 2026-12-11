@@ -6,12 +6,11 @@ export function compileToYaml(graph: IntentGraph): string {
 }
 
 export function compileToAgentMarkdown(graph: IntentGraph): string {
+  const rawIntent = graph.intent?.raw ?? "";
   const lines: string[] = [
     `# Compiled Intent Spec: \`${graph.id}\``,
     "",
-    "## Raw Intent",
-    `> ${graph.intent.raw}`,
-    "",
+    ...(rawIntent ? ["## Raw Intent", `> ${rawIntent}`, ""] : []),
     "## Resolved Bindings (Phase 1)",
   ];
 
@@ -33,7 +32,7 @@ export function compileToAgentMarkdown(graph: IntentGraph): string {
     }
   }
 
-  if (graph.intent.entrypoint) {
+  if (graph.intent?.entrypoint) {
     lines.push(
       "",
       `**Entrypoint:** \`${graph.intent.entrypoint.module}#${graph.intent.entrypoint.function}\``
@@ -51,7 +50,7 @@ export function compileToAgentMarkdown(graph: IntentGraph): string {
     }
   }
 
-  if (graph.intent.schema_context?.trim()) {
+  if (graph.intent?.schema_context?.trim()) {
     lines.push(
       "",
       "## Schema Context",
@@ -75,8 +74,8 @@ export function compileToVitest(graph: IntentGraph): string {
         .replace(/[^a-zA-Z0-9_-]/g, "_")
         .replace(/^[^a-zA-Z0-9]/, "spec_") || "intent";
 
-  const importModule = graph.intent.entrypoint?.module ?? `./${safeModuleId}`;
-  const fnName = graph.intent.entrypoint?.function ?? "executeIntent";
+  const importModule = graph.intent?.entrypoint?.module ?? `./${safeModuleId}`;
+  const fnName = graph.intent?.entrypoint?.function ?? "executeIntent";
 
   const tests = graph.assertions
     .map(
@@ -106,14 +105,14 @@ export function compileToPytest(graph: IntentGraph): string {
     .replace(/^[^a-zA-Z_]/, "spec_")
     .toLowerCase();
 
-  const pyModule = graph.intent.entrypoint?.module
+  const pyModule = graph.intent?.entrypoint?.module
     ? graph.intent.entrypoint.module
         .replace(/^\.\//, "")
         .replace(/\.py$/i, "")
         .replace(/\//g, ".")
         .replace(/[^a-zA-Z0-9_.]/g, "_")
     : defaultPyModule;
-  const pyFn = graph.intent.entrypoint?.function ?? "execute_intent";
+  const pyFn = graph.intent?.entrypoint?.function ?? "execute_intent";
 
   const tests = graph.assertions
     .map((a, idx) => {

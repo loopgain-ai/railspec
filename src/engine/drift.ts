@@ -1,4 +1,5 @@
 import { type IntentGraph } from "../ir/schema";
+import { type ResolvedIntentGraph } from "../ir/resolver";
 import { INVARIANT_RULE_REGEX } from "../runtime/guardrail";
 
 export type DriftSeverity = "error" | "warning";
@@ -34,6 +35,8 @@ export interface DriftCheckOptions {
   workspaceSchemaText?: string;
   /** Optional synchronous workspace file reader (provided by CLI & MCP server) to verify `path#Symbol` schema_refs directly on disk */
   readWorkspaceFile?: (relativePath: string) => string | null;
+  /** Optional resolved extends/pack graph for glossary divergence, baseline override, and dangling override drift checks */
+  resolved?: ResolvedIntentGraph;
 }
 
 const FILE_REF_EXT_REGEX =
@@ -57,14 +60,17 @@ export function detectGraphDrift(
   options: DriftCheckOptions = {}
 ): DriftReport {
   const findings: DriftFinding[] = [];
-  const raw = graph.intent.raw;
+  const isPack = graph.kind === "pack";
+  const raw = graph.intent?.raw ?? "";
 
   // 1. Phase 1 Binding offset, overlap & schema_ref drift
   const seenPhrases = new Set<string>();
-  const sortedBindings = [...graph.bindings].sort((a, b) => a.start - b.start);
+  const sortedBindings = [...graph.bindings].sort(
+    (a, b) => (a.start ?? 0) - (b.start ?? 0)
+  );
 
   const combinedSchema = [
-    graph.intent.schema_context ?? "",
+    graph.intent?.schema_context ?? "",
     options.workspaceSchemaText ?? "",
   ]
     .join("\n")
@@ -88,43 +94,45 @@ export function detectGraphDrift(
     }
     seenPhrases.add(b.phrase);
 
-    const sliced = raw.slice(b.start, b.end);
-    if (sliced !== b.phrase) {
-      const actualIdx = raw.indexOf(b.phrase);
-      if (actualIdx === -1) {
-        findings.push({
-          id: `binding-missing-${b.id}`,
-          severity: "error",
-          category: "binding",
-          nodeId: b.id,
-          message: `Bound phrase "${b.phrase}" (${b.id}) no longer exists in intent.raw.`,
-          suggestion:
-            "Re-bind or remove this stale binding so intent.raw and bindings[] stay aligned.",
-        });
-      } else {
-        findings.push({
-          id: `binding-offset-${b.id}`,
-          severity: "warning",
-          category: "binding",
-          nodeId: b.id,
-          message: `Binding "${b.phrase}" (${b.id}) offsets [${b.start}, ${b.end}] drifted from intent.raw (actual index ${actualIdx}).`,
-          suggestion: "Run auto-fix to re-sync binding character offsets.",
-          fixable: true,
-        });
+    if (!isPack && typeof b.start === "number" && typeof b.end === "number") {
+      const sliced = raw.slice(b.start, b.end);
+      if (sliced !== b.phrase) {
+        const actualIdx = raw.indexOf(b.phrase);
+        if (actualIdx === -1) {
+          findings.push({
+            id: `binding-missing-${b.id}`,
+            severity: "error",
+            category: "binding",
+            nodeId: b.id,
+            message: `Bound phrase "${b.phrase}" (${b.id}) no longer exists in intent.raw.`,
+            suggestion:
+              "Re-bind or remove this stale binding so intent.raw and bindings[] stay aligned.",
+          });
+        } else {
+          findings.push({
+            id: `binding-offset-${b.id}`,
+            severity: "warning",
+            category: "binding",
+            nodeId: b.id,
+            message: `Binding "${b.phrase}" (${b.id}) offsets [${b.start}, ${b.end}] drifted from intent.raw (actual index ${actualIdx}).`,
+            suggestion: "Run auto-fix to re-sync binding character offsets.",
+            fixable: true,
+          });
+        }
       }
-    }
 
-    if (i > 0) {
-      const prev = sortedBindings[i - 1];
-      if (b.start < prev.end) {
-        findings.push({
-          id: `binding-overlap-${b.id}`,
-          severity: "error",
-          category: "binding",
-          nodeId: b.id,
-          message: `Binding "${b.phrase}" (${b.id}) overlaps "${prev.phrase}" (${prev.id}).`,
-          suggestion: "Adjust or remove one of the overlapping bindings.",
-        });
+      if (i > 0) {
+        const prev = sortedBindings[i - 1];
+        if (typeof prev.end === "number" && b.start < prev.end) {
+          findings.push({
+            id: `binding-overlap-${b.id}`,
+            severity: "error",
+            category: "binding",
+            nodeId: b.id,
+            message: `Binding "${b.phrase}" (${b.id}) overlaps "${prev.phrase}" (${prev.id}).`,
+            suggestion: "Adjust or remove one of the overlapping bindings.",
+          });
+        }
       }
     }
 
@@ -313,6 +321,47 @@ export function detectGraphDrift(
     }
   }
 
+  // 5. Inherited pack / registry drift checks (edge-01, edge-04, edge-08)
+  if (options.resolved) {
+    for (const div of options.resolved.glossaryDivergences) {
+      findings.push({
+        id: `glossary-divergence-${div.localBindingId}`,
+        severity: "warning",
+        category: "binding",
+        nodeId: div.localBindingId,
+        message: `Local definition of "${div.phrase}" (${div.localBindingId}) diverges from inherited glossary ${div.glossaryQualifiedId}.`,
+        suggestion: `Reference \`from: "${div.glossaryQualifiedId}"\` to stay aligned with the org glossary, or document the intentional local exception.`,
+      });
+    }
+
+    for (const app of options.resolved.appliedOverrides) {
+      if (app.targetInvariant.baseline) {
+        findings.push({
+          id: `baseline-override-${app.override.target}`,
+          severity: "warning",
+          category: "invariant",
+          nodeId: app.override.target,
+          message: `Org baseline invariant "${app.override.target}" is overridden (${app.override.action}): "${app.override.reason}".`,
+          suggestion:
+            "Confirm this baseline override is still necessary and reviewed by a team lead.",
+        });
+      }
+    }
+
+    for (const dangling of options.resolved.danglingOverrides) {
+      findings.push({
+        id: `dangling-override-${dangling.target}`,
+        severity: "warning",
+        category: "invariant",
+        nodeId: dangling.target,
+        message: `Override target "${dangling.target}" no longer exists in any extended pack.`,
+        suggestion:
+          "Run auto-fix to prune this stale override or update it to match the renamed rule ID.",
+        fixable: true,
+      });
+    }
+  }
+
   const errorCount = findings.filter((f) => f.severity === "error").length;
   const warningCount = findings.filter((f) => f.severity === "warning").length;
   const driftedNodeIds = Array.from(
@@ -337,23 +386,44 @@ export function detectGraphDrift(
  * - Re-syncs binding start/end offsets when phrase still exists in intent.raw
  * - Prunes orphaned layout.nodes[] entries
  */
-export function reconcileStructuralDrift(graph: IntentGraph): {
+export function reconcileStructuralDrift(
+  graph: IntentGraph,
+  resolved?: ResolvedIntentGraph
+): {
   graph: IntentGraph;
   fixedCount: number;
 } {
   let fixedCount = 0;
-  const raw = graph.intent.raw;
+  const isPack = graph.kind === "pack";
+  const raw = graph.intent?.raw ?? "";
 
-  const nextBindings = graph.bindings.map((b) => {
-    if (raw.slice(b.start, b.end) !== b.phrase) {
-      const idx = raw.indexOf(b.phrase);
-      if (idx !== -1) {
-        fixedCount++;
-        return { ...b, start: idx, end: idx + b.phrase.length };
-      }
+  const nextBindings = isPack
+    ? graph.bindings
+    : graph.bindings.map((b) => {
+        if (
+          typeof b.start === "number" &&
+          typeof b.end === "number" &&
+          raw.slice(b.start, b.end) !== b.phrase
+        ) {
+          const idx = raw.indexOf(b.phrase);
+          if (idx !== -1) {
+            fixedCount++;
+            return { ...b, start: idx, end: idx + b.phrase.length };
+          }
+        }
+        return b;
+      });
+
+  let nextOverrides = graph.overrides;
+  if (resolved && graph.overrides?.length && resolved.danglingOverrides.length > 0) {
+    const danglingTargets = new Set(resolved.danglingOverrides.map((d) => d.target));
+    const keptOverrides = graph.overrides.filter((ov) => !danglingTargets.has(ov.target));
+    const prunedOverrides = graph.overrides.length - keptOverrides.length;
+    if (prunedOverrides > 0) {
+      fixedCount += prunedOverrides;
+      nextOverrides = keptOverrides.length > 0 ? keptOverrides : undefined;
     }
-    return b;
-  });
+  }
 
   const validNodeIds = new Set<string>([
     "intent-root",
@@ -376,6 +446,7 @@ export function reconcileStructuralDrift(graph: IntentGraph): {
     graph: {
       ...graph,
       bindings: nextBindings,
+      ...(nextOverrides !== undefined ? { overrides: nextOverrides } : { overrides: undefined }),
       layout: nextLayout,
     },
     fixedCount,

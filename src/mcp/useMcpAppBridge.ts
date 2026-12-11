@@ -142,7 +142,7 @@ function parseStudioPayload(
 
   let parsedIssues: AmbiguityIssue[] | undefined;
   if (Array.isArray(sc.issues)) {
-    const rawText = parsed.data.intent.raw;
+    const rawText = parsed.data.intent?.raw ?? "";
     parsedIssues = [];
     for (const item of sc.issues) {
       const check = AmbiguityIssueSchema.safeParse(item);
@@ -572,7 +572,7 @@ export function useMcpAppBridge(
         ? `specPath: ${JSON.stringify(specPathRef.current)}, `
         : "";
       return sendUserText(
-        `Run RailSpec Phase 1 (Typed NL) on spec \`${graph.id}\`${specPathRef.current ? ` (\`${specPathRef.current}\`)` : ""}:\n\n> ${graph.intent.raw}\n\nInspect workspace schemas, identify ambiguous phrases with 2–3 plain-English suggestions each, and push them directly into the side pane via \`intent_open_studio(${pathArg}phase: "p1", issues: [...])\` so I can click and bind them visually.`
+        `Run RailSpec Phase 1 (Typed NL) on spec \`${graph.id}\`${specPathRef.current ? ` (\`${specPathRef.current}\`)` : ""}:\n\n> ${graph.intent?.raw ?? ""}\n\nInspect workspace schemas, identify ambiguous phrases with 2–3 plain-English suggestions each, and push them directly into the side pane via \`intent_open_studio(${pathArg}phase: "p1", issues: [...])\` so I can click and bind them visually.`
       );
     },
     [sendUserText]
@@ -644,7 +644,7 @@ export function useMcpAppBridge(
       return sendUserText(
         `[RailSpec Studio · Phase 1 · \`${graph.id}\`]\n` +
           `Currently resolving phrase: **"${issue.phrase}"**\n` +
-          `Spec: > ${graph.intent.raw}\n` +
+          `Spec: > ${graph.intent?.raw ?? ""}\n` +
           `Why it's flagged: ${issue.reason}\n` +
           `Options shown:\n${optionsText}\n\n` +
           `Question: ${userPrompt}`

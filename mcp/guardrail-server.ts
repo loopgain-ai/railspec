@@ -1524,7 +1524,7 @@ export class GuardrailMcpServer {
   ) {
     const yamlText = rawYaml || compileToYaml(graph);
     const state = this.getStudioState(specPath);
-    const rawText = graph.intent.raw;
+    const rawText = graph.intent?.raw ?? "";
     const validIssues: AmbiguityIssue[] = [];
     for (const issue of state.pushedIssues) {
       const start =
@@ -1757,7 +1757,7 @@ export class GuardrailMcpServer {
             const state = this.getStudioState(this.specPath);
             let stateMutated = false;
             if (Array.isArray(rawArgs.issues)) {
-              const rawText = this.graph.intent.raw;
+              const rawText = this.graph.intent?.raw ?? "";
               const nextIssues: AmbiguityIssue[] = [];
               for (const item of rawArgs.issues) {
                 const parsed = AmbiguityIssueSchema.safeParse(item);
@@ -2025,7 +2025,7 @@ export class GuardrailMcpServer {
               );
             }
             const target = this.resolveTargetSpec(rawArgs.specPath);
-            const start = Math.max(0, target.graph.intent.raw.indexOf(phrase));
+            const start = Math.max(0, (target.graph.intent?.raw ?? "").indexOf(phrase));
             const end = start + phrase.length;
             const existing = target.graph.bindings.find(
               (b) => b.phrase === phrase
@@ -2392,7 +2392,7 @@ export class GuardrailMcpServer {
               specPath: target.specPath,
               id: target.graph.id,
               version: target.graph.version,
-              intent: target.graph.intent.raw,
+              intent: target.graph.intent?.raw ?? "",
               invariants: target.graph.invariants,
             };
             return ok({
