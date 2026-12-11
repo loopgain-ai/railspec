@@ -524,3 +524,419 @@ export function formatDriftReportMarkdown(
 
   return lines.join("\n");
 }
+
+// ============================================================================
+// M2: Contract Diff Engine (base vs. head) & PR Sticky Comment Formatter
+// ============================================================================
+
+export type GuardrailChangeKind =
+  | "removed"
+  | "weakened"
+  | "modified"
+  | "tightened"
+  | "added"
+  | "baseline_override_added";
+
+export interface GuardrailChange {
+  id: string;
+  kind: GuardrailChangeKind;
+  baseRule?: string;
+  headRule?: string;
+  detail: string;
+}
+
+export interface ContractDiffOptions {
+  /** In strict mode, dropped edge-case assertions become errors instead of warnings */
+  strict?: boolean;
+}
+
+export interface ContractDiffResult {
+  guardrailChanges: GuardrailChange[];
+  droppedAssertionIds: string[];
+  addedAssertionIds: string[];
+  report: DriftReport;
+}
+
+const ON_VIOLATION_RANK: Record<
+  IntentGraph["invariants"][number]["on_violation"],
+  number
+> = {
+  block_call: 3,
+  halt_and_alert: 2,
+  require_approval: 1,
+};
+
+function parseNumericBound(
+  rule: string
+): { field: string; op: "<=" | "<" | ">=" | ">"; value: number } | null {
+  const m = rule.trim().match(INVARIANT_RULE_REGEX);
+  if (!m) return null;
+  const [, field, op, rawVal] = m;
+  if (op !== "<=" && op !== "<" && op !== ">=" && op !== ">") return null;
+  const trimmed = rawVal.trim();
+  if (!/^-?\d+(\.\d+)?$/.test(trimmed)) return null;
+  const num = Number(trimmed);
+  if (!Number.isFinite(num)) return null;
+  return { field, op, value: num };
+}
+
+function compareRuleStrictness(
+  baseRule: string,
+  headRule: string
+): "same" | "tightened" | "weakened" | "modified" {
+  if (baseRule.trim() === headRule.trim()) return "same";
+
+  const bNum = parseNumericBound(baseRule);
+  const hNum = parseNumericBound(headRule);
+  if (bNum && hNum && bNum.field === hNum.field) {
+    const bUpper = bNum.op === "<=" || bNum.op === "<";
+    const hUpper = hNum.op === "<=" || hNum.op === "<";
+    const bLower = bNum.op === ">=" || bNum.op === ">";
+    const hLower = hNum.op === ">=" || hNum.op === ">";
+
+    if (bUpper && hUpper) {
+      if (hNum.value > bNum.value) return "weakened";
+      if (hNum.value < bNum.value) return "tightened";
+      // Same numeric value: < is strictly tighter than <=
+      if (bNum.op === "<" && hNum.op === "<=") return "weakened";
+      if (bNum.op === "<=" && hNum.op === "<") return "tightened";
+      return "same";
+    }
+    if (bLower && hLower) {
+      if (hNum.value < bNum.value) return "weakened";
+      if (hNum.value > bNum.value) return "tightened";
+      // Same numeric value: > is strictly tighter than >=
+      if (bNum.op === ">" && hNum.op === ">=") return "weakened";
+      if (bNum.op === ">=" && hNum.op === ">") return "tightened";
+      return "same";
+    }
+  }
+
+  return "modified";
+}
+
+function isToolsScopeNarrowed(
+  baseTools?: readonly string[],
+  headTools?: readonly string[]
+): boolean {
+  const bHas = Array.isArray(baseTools) && baseTools.length > 0;
+  const hHas = Array.isArray(headTools) && headTools.length > 0;
+  if (!bHas && hHas) return true; // Unscoped (global) -> restricted to specific tools
+  if (!bHas && !hHas) return false;
+  if (bHas && !hHas) return false; // Broadened to all tools
+  const headSet = new Set(headTools!.map((t) => t.trim().toLowerCase()));
+  return baseTools!.some((t) => !headSet.has(t.trim().toLowerCase()));
+}
+
+/**
+ * Deterministic contract regression diff between base (e.g. main) and head (PR) IntentGraphs.
+ * Catches removed/weakened guardrails, narrowed scopes, non-numeric rule rewrites,
+ * dropped locked assertions, and newly added baseline overrides.
+ */
+export function diffIntentGraphs(
+  base: IntentGraph,
+  head: IntentGraph,
+  options: ContractDiffOptions = {}
+): ContractDiffResult {
+  const findings: DriftFinding[] = [];
+  const guardrailChanges: GuardrailChange[] = [];
+
+  const baseInvById = new Map(base.invariants.map((inv) => [inv.id, inv]));
+  const headInvById = new Map(head.invariants.map((inv) => [inv.id, inv]));
+
+  // 1. Removed or modified invariants
+  for (const [id, bInv] of baseInvById.entries()) {
+    const hInv = headInvById.get(id);
+    if (!hInv) {
+      guardrailChanges.push({
+        id,
+        kind: "removed",
+        baseRule: bInv.rule,
+        detail: `Invariant "${id}" (${bInv.rule}) was removed.`,
+      });
+      findings.push({
+        id: `guardrail-removed-${id}`,
+        severity: "error",
+        category: "invariant",
+        nodeId: id,
+        message: `Guardrail "${id}" (\`${bInv.rule}\`) was removed compared to base.`,
+        suggestion:
+          "Restore the guardrail or obtain explicit reviewer sign-off (/railspec ack) if removal is intentional.",
+      });
+      continue;
+    }
+
+    const ruleCmp = compareRuleStrictness(bInv.rule, hInv.rule);
+    const baseRank = ON_VIOLATION_RANK[bInv.on_violation];
+    const headRank = ON_VIOLATION_RANK[hInv.on_violation];
+    const actionWeakened = headRank < baseRank;
+    const actionTightened = headRank > baseRank;
+    const whenAdded = !bInv.when && Boolean(hInv.when);
+    const whenRemoved = Boolean(bInv.when) && !hInv.when;
+    const whenChanged =
+      Boolean(bInv.when) &&
+      Boolean(hInv.when) &&
+      bInv.when!.trim() !== hInv.when!.trim();
+    const toolsNarrowed = isToolsScopeNarrowed(bInv.tools, hInv.tools);
+
+    const reasons: string[] = [];
+    if (ruleCmp === "weakened") {
+      reasons.push(`bound loosened (\`${bInv.rule}\` -> \`${hInv.rule}\`)`);
+    }
+    if (actionWeakened) {
+      reasons.push(
+        `on_violation downgraded (\`${bInv.on_violation}\` -> \`${hInv.on_violation}\`)`
+      );
+    }
+    if (whenAdded) {
+      reasons.push(`added \`when: ${hInv.when}\` narrowing unconditional rule`);
+    }
+    if (toolsNarrowed) {
+      reasons.push("narrowed `tools[]` scope");
+    }
+
+    if (reasons.length > 0) {
+      const detail = `Guardrail "${id}" weakened: ${reasons.join("; ")}.`;
+      guardrailChanges.push({
+        id,
+        kind: "weakened",
+        baseRule: bInv.rule,
+        headRule: hInv.rule,
+        detail,
+      });
+      findings.push({
+        id: `guardrail-weakened-${id}`,
+        severity: "error",
+        category: "invariant",
+        nodeId: id,
+        message: detail,
+        suggestion:
+          "Confirm this weakening is intentional and obtain reviewer sign-off (/railspec ack).",
+      });
+    } else if (ruleCmp === "modified" || whenChanged) {
+      const detail = `Guardrail "${id}" rule or condition was rewritten (\`${bInv.rule}\` -> \`${hInv.rule}\`); review required.`;
+      guardrailChanges.push({
+        id,
+        kind: "modified",
+        baseRule: bInv.rule,
+        headRule: hInv.rule,
+        detail,
+      });
+      findings.push({
+        id: `guardrail-modified-${id}`,
+        severity: "warning",
+        category: "invariant",
+        nodeId: id,
+        message: detail,
+        suggestion:
+          "Verify the rewritten rule/regex does not introduce bypasses compared to the base invariant.",
+      });
+    } else if (ruleCmp === "tightened" || actionTightened || whenRemoved) {
+      guardrailChanges.push({
+        id,
+        kind: "tightened",
+        baseRule: bInv.rule,
+        headRule: hInv.rule,
+        detail: `Guardrail "${id}" tightened (\`${bInv.rule}\` -> \`${hInv.rule}\`).`,
+      });
+    }
+  }
+
+  // 2. Newly added invariants (positive)
+  for (const [id, hInv] of headInvById.entries()) {
+    if (!baseInvById.has(id)) {
+      guardrailChanges.push({
+        id,
+        kind: "added",
+        headRule: hInv.rule,
+        detail: `Added new guardrail "${id}" (\`${hInv.rule}\`).`,
+      });
+    }
+  }
+
+  // 3. Newly added overrides[] targeting inherited pack rules
+  const baseOverrideTargets = new Set(
+    (base.overrides ?? []).map((o) => `${o.target}:${o.action}`)
+  );
+  for (const ov of head.overrides ?? []) {
+    if (!baseOverrideTargets.has(`${ov.target}:${ov.action}`)) {
+      const detail = `Added override (${ov.action}) for "${ov.target}" — "${ov.reason}".`;
+      guardrailChanges.push({
+        id: ov.target,
+        kind: "baseline_override_added",
+        detail,
+      });
+      findings.push({
+        id: `override-added-${ov.target}`,
+        severity: "warning",
+        category: "invariant",
+        nodeId: ov.target,
+        message: detail,
+        suggestion:
+          "Review the override reason and confirm with a team lead or security reviewer.",
+      });
+    }
+  }
+
+  // 4. Dropped or added locked assertions (edge-08)
+  const baseAssertions = new Map(base.assertions.map((a) => [a.id, a]));
+  const headAssertions = new Map(head.assertions.map((a) => [a.id, a]));
+  const droppedAssertionIds: string[] = [];
+  const addedAssertionIds: string[] = [];
+
+  for (const [id, bAssert] of baseAssertions.entries()) {
+    if (!headAssertions.has(id)) {
+      droppedAssertionIds.push(id);
+      findings.push({
+        id: `assertion-dropped-${id}`,
+        severity: options.strict ? "error" : "warning",
+        category: "assertion",
+        nodeId: id,
+        message: `Locked edge-case assertion "${id}" (${bAssert.scenario}) was removed.`,
+        suggestion:
+          "Ensure this edge case was intentionally retired rather than deleted to silence a failing test.",
+      });
+    }
+  }
+  for (const id of headAssertions.keys()) {
+    if (!baseAssertions.has(id)) {
+      addedAssertionIds.push(id);
+    }
+  }
+
+  const errorCount = findings.filter((f) => f.severity === "error").length;
+  const warningCount = findings.filter((f) => f.severity === "warning").length;
+  const driftedNodeIds = Array.from(
+    new Set(
+      findings
+        .map((f) => f.nodeId)
+        .filter((id): id is string => typeof id === "string" && id.length > 0)
+    )
+  );
+
+  return {
+    guardrailChanges,
+    droppedAssertionIds,
+    addedAssertionIds,
+    report: {
+      clean: findings.length === 0,
+      errorCount,
+      warningCount,
+      findings,
+      driftedNodeIds,
+    },
+  };
+}
+
+export const PR_STICKY_COMMENT_MARKER = "<!-- railspec-drift-bot -->";
+
+/**
+ * Formats a clean, plain-English sticky PR comment for Feature 2 (PR Drift Bot).
+ * Returns null when the PR is clean and no prior sticky comment exists (zero PR spam).
+ */
+export function formatPrDriftComment(
+  specPath: string,
+  diff: ContractDiffResult,
+  options: {
+    existingStickyComment?: boolean;
+    studioUrl?: string;
+    crossRepoImpacts?: Array<{ repo: string; symbol: string; redacted?: boolean }>;
+  } = {}
+): string | null {
+  const impacts = options.crossRepoImpacts ?? [];
+  const hasIssues = !diff.report.clean || impacts.length > 0;
+
+  if (!hasIssues) {
+    if (!options.existingStickyComment) {
+      return null;
+    }
+    return [
+      PR_STICKY_COMMENT_MARKER,
+      "### ✅ RailSpec Contract Check — All Issues Resolved",
+      "",
+      `No guardrail regressions, dropped edge cases, or contract drift remain in \`${specPath}\`.`,
+    ].join("\n");
+  }
+
+  const regressions = diff.guardrailChanges.filter(
+    (c) =>
+      c.kind === "removed" ||
+      c.kind === "weakened" ||
+      c.kind === "modified" ||
+      c.kind === "baseline_override_added"
+  );
+
+  const summaryParts: string[] = [];
+  if (regressions.length > 0) {
+    summaryParts.push(`${regressions.length} guardrail change(s)`);
+  }
+  if (diff.droppedAssertionIds.length > 0) {
+    summaryParts.push(`${diff.droppedAssertionIds.length} dropped edge case(s)`);
+  }
+  if (impacts.length > 0) {
+    summaryParts.push(`${impacts.length} cross-repo impact(s)`);
+  }
+
+  const lines: string[] = [
+    PR_STICKY_COMMENT_MARKER,
+    "### 🛡️ RailSpec Contract Check — Action Needed",
+    "",
+    `**${summaryParts.join(" · ") || `${diff.report.errorCount} error(s), ${diff.report.warningCount} warning(s)`}**`,
+  ];
+
+  if (regressions.length > 0) {
+    lines.push(
+      "",
+      "#### 1. Guardrail Changes (Review Required)",
+      "| Spec | Rule | Change |",
+      "| :--- | :--- | :--- |"
+    );
+    for (const c of regressions) {
+      const badge =
+        c.kind === "removed"
+          ? "🔴 **Removed**"
+          : c.kind === "weakened"
+            ? "🔴 **Weakened**"
+            : c.kind === "baseline_override_added"
+              ? "🟡 **Override Added**"
+              : "🟡 **Modified (Review)**";
+      const ruleCol =
+        c.baseRule && c.headRule
+          ? `\`${c.baseRule}\` → \`${c.headRule}\``
+          : `\`${c.baseRule ?? c.headRule ?? c.id}\``;
+      lines.push(`| \`${specPath}\` | ${ruleCol} | ${badge} — ${c.detail} |`);
+    }
+  }
+
+  if (diff.droppedAssertionIds.length > 0) {
+    lines.push("", "#### 2. Dropped Edge Cases");
+    for (const id of diff.droppedAssertionIds) {
+      lines.push(`* \`${specPath}\`: Locked assertion \`${id}\` was removed.`);
+    }
+  }
+
+  if (impacts.length > 0) {
+    lines.push("", "#### 3. Cross-Repo Impact");
+    for (const imp of impacts) {
+      lines.push(
+        imp.redacted
+          ? `* Modifying \`${imp.symbol}\` affects another private org repository.`
+          : `* Modifying \`${imp.symbol}\` also affects **\`${imp.repo}\`**.`
+      );
+    }
+  }
+
+  lines.push(
+    "",
+    "---",
+    "**Quick actions:**",
+    "* Comment `/railspec fix` (or run `npx railspec drift --fix`) for mechanical drift.",
+    "* Reviewers: comment `/railspec ack` to approve intentional guardrail changes."
+  );
+
+  if (options.studioUrl) {
+    lines.push(`* [Review visually in RailSpec Studio ↗](${options.studioUrl})`);
+  }
+
+  return lines.join("\n");
+}
