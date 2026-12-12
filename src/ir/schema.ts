@@ -33,6 +33,31 @@ export const AssertionSchema = z.object({
   expected: z.record(z.string(), z.unknown()),
 });
 
+export const ApprovalConfigSchema = z.object({
+  route: z.string().min(1).max(128),
+  allow_self_approval: z.boolean().default(false),
+  max_waiver_ttl: z.string().min(1).max(32).default("2h"),
+  offline_fallback: z.enum(["fail_closed", "local_ask"]).default("fail_closed"),
+});
+
+export const SignedWaiverTokenSchema = z.object({
+  waiver_id: z.string().min(1).max(128),
+  org_id: z.string().min(1).max(128),
+  repo: z.string().min(1).max(256),
+  invariant_id: z.string().min(1).max(256),
+  actor: z.string().min(1).max(256),
+  approver: z.string().min(1).max(256),
+  scope: z.enum(["once", "timeboxed"]),
+  payload_hash: z.string().max(128).optional(),
+  issued_at: z.string().min(1).max(64).optional(),
+  expires_at: z.string().min(1).max(64),
+  reason: z.string().max(1000).optional(),
+  signature: z.string().min(1).max(512),
+});
+
+export type ApprovalConfig = z.infer<typeof ApprovalConfigSchema>;
+export type SignedWaiverToken = z.infer<typeof SignedWaiverTokenSchema>;
+
 // Phase 3: Runtime Guardrails
 export const InvariantSchema = z.object({
   id: z.string().min(1).max(64),
@@ -57,6 +82,7 @@ export const InvariantSchema = z.object({
   required: z.boolean().optional(),
   baseline: z.boolean().optional(),
   tools: z.array(z.string().min(1).max(128)).max(50).optional(),
+  approval: ApprovalConfigSchema.optional(),
 });
 
 export const OverrideSchema = z.object({

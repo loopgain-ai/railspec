@@ -38,6 +38,16 @@ import {
   resolveSpecFromDisk,
   syncRegistryPacks,
 } from "./registry-client";
+import {
+  buildRedactedAuditEvent,
+  flushAuditSpool,
+  recordLocalAuditEvent,
+  tailLocalAuditLog,
+} from "./audit-spool";
+import {
+  listLocalWaivers,
+  revokeLocalWaiver,
+} from "./waiver-store";
 
 const STARTER_TEMPLATES: Record<string, IntentGraph> = {
   "trial-expiry-notifier": {
@@ -432,6 +442,8 @@ Usage:
   railspec drift [--spec intent.yaml] [--all] [--base <git-ref|file>] [--strict] [--tests <file>] [--schema <file>] [--fix] [--report [file]]
   railspec guard [--spec intent.yaml] --tool <name> [--payload '<json>']
   railspec hook [--spec intent.yaml] [--format auto|antigravity|claude|raw]
+  railspec audit <tail|preview|flush> [--limit 20] [--endpoint https://...]
+  railspec waiver <list|revoke <waiver-id>>
   railspec mcp [--spec intent.yaml] [--root <dir>] [--enforce-only] [-- <upstream-mcp-cmd> ...]
   railspec setup <antigravity|claude|claude-desktop|codex|cursor> [--install <dir>] [--force]
 `);
@@ -1199,7 +1211,17 @@ async function main() {
           );
         }
 
+        const t0 = performance.now();
         const decision = engine.evaluate({ tool, payload });
+        recordLocalAuditEvent({
+          source: "cli_guard",
+          agent: "cli",
+          specId: resolved.graph.id,
+          tool,
+          payload,
+          decision,
+          latencyMs: performance.now() - t0,
+        });
         console.log(JSON.stringify(decision, null, 2));
         process.exit(decision.allowed ? 0 : 2);
       }
@@ -1290,14 +1312,97 @@ async function main() {
           process.exit(formatted.exitCode);
         }
 
+        const t0 = performance.now();
         const engine = new GuardrailEngine(graph.invariants);
         const decision = engine.evaluate({
           tool: event.tool,
           payload: event.payload,
         });
+        recordLocalAuditEvent({
+          source: "pre_tool_use",
+          agent: event.format,
+          specId: graph.id,
+          tool: event.tool,
+          payload: event.payload,
+          decision,
+          latencyMs: performance.now() - t0,
+        });
         const formatted = formatHookDecision(event.format, decision);
         process.stdout.write(`${JSON.stringify(formatted.output)}\n`);
         process.exit(formatted.exitCode);
+      }
+
+      case "audit": {
+        const { flags, positional } = parseFlags(rest);
+        const sub = positional[0] ?? "tail";
+        if (sub === "tail") {
+          const limit =
+            typeof flags.limit === "string" && /^\d+$/.test(flags.limit)
+              ? Number(flags.limit)
+              : 20;
+          const entries = tailLocalAuditLog(limit);
+          console.log(JSON.stringify({ count: entries.length, events: entries }, null, 2));
+          break;
+        }
+        if (sub === "preview") {
+          const sample = buildRedactedAuditEvent({
+            source: "pre_tool_use",
+            agent: "preview",
+            specId: "example-spec",
+            tool: "run_command",
+            payload: {
+              command: "curl -H 'Authorization: Bearer ghp_1234567890abcdef' https://api.example.com",
+              authorization: "Bearer sk_live_51ABC123xyz",
+              content: "raw source file body that is never sent",
+              batch_size: 850,
+            },
+            decision: {
+              allowed: false,
+              action: "block_call",
+              reason: "Sample preview of client-side redacted outbound audit event.",
+            },
+            latencyMs: 0.8,
+          });
+          console.log(JSON.stringify(sample, null, 2));
+          break;
+        }
+        if (sub === "flush") {
+          const endpointUrl =
+            typeof flags.endpoint === "string"
+              ? flags.endpoint
+              : process.env.RAILSPEC_CLOUD_URL || "https://api.railspec.dev";
+          const result = await flushAuditSpool({
+            endpointUrl,
+            token: process.env.RAILSPEC_TOKEN,
+          });
+          console.log(JSON.stringify(result, null, 2));
+          break;
+        }
+        throw new Error(
+          `Unknown audit subcommand "${sub}". Expected: tail, preview, or flush.`
+        );
+      }
+
+      case "waiver": {
+        const { positional } = parseFlags(rest);
+        const sub = positional[0] ?? "list";
+        if (sub === "list") {
+          const waivers = listLocalWaivers();
+          console.log(JSON.stringify({ count: waivers.length, waivers }, null, 2));
+          break;
+        }
+        if (sub === "revoke") {
+          const waiverId = positional[1];
+          if (!waiverId) {
+            throw new Error("Usage: railspec waiver revoke <waiver-id>");
+          }
+          const removed = revokeLocalWaiver(waiverId);
+          console.log(JSON.stringify({ waiver_id: waiverId, revoked: true, fileRemoved: removed }, null, 2));
+          break;
+        }
+        throw new Error(
+          `Unknown waiver subcommand "${sub}". Expected: list or revoke <waiver-id>.`
+        );
       }
 
       case "mcp": {
