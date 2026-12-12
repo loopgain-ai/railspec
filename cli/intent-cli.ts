@@ -21,6 +21,7 @@ import {
 import {
   defaultDriftReportRelativePath,
   detectGraphDrift,
+  diffIntentGraphs,
   formatDriftReportMarkdown,
   reconcileStructuralDrift,
 } from "../src/engine/drift";
@@ -428,7 +429,7 @@ Usage:
   railspec sync [--spec intent.yaml] [--vendor] [--registry https://...]
   railspec publish <pack.intent.yaml> --version <semver> [--registry https://...]
   railspec compile [--spec intent.yaml] [--format yaml|md|vitest|pytest] [--out <file>]
-  railspec drift [--spec intent.yaml] [--all] [--tests <file>] [--schema <file>] [--fix] [--report [file]]
+  railspec drift [--spec intent.yaml] [--all] [--base <git-ref|file>] [--strict] [--tests <file>] [--schema <file>] [--fix] [--report [file]]
   railspec guard [--spec intent.yaml] --tool <name> [--payload '<json>']
   railspec hook [--spec intent.yaml] [--format auto|antigravity|claude|raw]
   railspec mcp [--spec intent.yaml] [--root <dir>] [--enforce-only] [-- <upstream-mcp-cmd> ...]
@@ -1044,12 +1045,81 @@ async function main() {
         const resolved = graph.extends?.length
           ? resolveSpecFromDisk(specPath)
           : undefined;
-        const report = detectGraphDrift(graph, {
+        let report = detectGraphDrift(graph, {
           compiledTestText,
           workspaceSchemaText,
           readWorkspaceFile: makeWorkspaceFileReader(specWorkspaceRoot),
           resolved,
         });
+
+        let contractDiff:
+          | {
+              base: string;
+              guardrailChanges: ReturnType<typeof diffIntentGraphs>["guardrailChanges"];
+              droppedAssertionIds: string[];
+              addedAssertionIds: string[];
+            }
+          | undefined;
+
+        if (typeof flags.base === "string" && flags.base.trim()) {
+          const baseArg = flags.base.trim();
+          let baseYamlText: string | null = null;
+          const candidateFile = resolve(baseArg);
+          if (existsSync(candidateFile)) {
+            baseYamlText = readFileSync(candidateFile, "utf8");
+          } else {
+            const gitRootRes = spawnSync(
+              "git",
+              ["rev-parse", "--show-toplevel"],
+              { cwd: specWorkspaceRoot, encoding: "utf8" }
+            );
+            const gitRoot =
+              gitRootRes.status === 0 && gitRootRes.stdout.trim()
+                ? gitRootRes.stdout.trim()
+                : specWorkspaceRoot;
+            const relSpec = specPath
+              .replace(gitRoot, "")
+              .replace(/^[/\\]+/, "")
+              .split(sep)
+              .join("/");
+            const showRes = spawnSync("git", ["show", `${baseArg}:${relSpec}`], {
+              cwd: gitRoot,
+              encoding: "utf8",
+            });
+            if (showRes.status === 0 && showRes.stdout) {
+              baseYamlText = showRes.stdout;
+            }
+          }
+
+          if (baseYamlText) {
+            const baseGraph = parseIntentYaml(baseYamlText);
+            const diff = diffIntentGraphs(baseGraph, graph, {
+              strict: flags.strict === true,
+            });
+            contractDiff = {
+              base: baseArg,
+              guardrailChanges: diff.guardrailChanges,
+              droppedAssertionIds: diff.droppedAssertionIds,
+              addedAssertionIds: diff.addedAssertionIds,
+            };
+            const mergedFindings = [...report.findings, ...diff.report.findings];
+            const errorCount = mergedFindings.filter(
+              (f) => f.severity === "error"
+            ).length;
+            const warningCount = mergedFindings.filter(
+              (f) => f.severity === "warning"
+            ).length;
+            report = {
+              clean: mergedFindings.length === 0,
+              errorCount,
+              warningCount,
+              findings: mergedFindings,
+              driftedNodeIds: Array.from(
+                new Set([...report.driftedNodeIds, ...diff.report.driftedNodeIds])
+              ),
+            };
+          }
+        }
 
         let reportPath: string | undefined;
         if (flags.report === true || typeof flags.report === "string") {
@@ -1085,6 +1155,7 @@ async function main() {
               id: graph.id,
               fixedCount,
               ...(reportPath ? { reportPath } : {}),
+              ...(contractDiff ? { contractDiff } : {}),
               ...report,
             },
             null,

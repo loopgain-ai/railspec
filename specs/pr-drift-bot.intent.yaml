@@ -51,7 +51,7 @@ bindings:
     start: 26
     end: 47
     type: query_filter
-    schema_ref: src/engine/drift.ts#DriftReport
+    schema_ref: src/engine/drift.ts#diffIntentGraphs
     definition: >-
       Deleted invariant, downgraded on_violation (block_call > halt_and_alert > require_approval),
       loosened numeric bound (<= 500 -> <= 5000), narrowed when/tools scope, or new override on
