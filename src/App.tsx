@@ -45,6 +45,7 @@ import {
 import { CounterexamplePanel } from "./components/CounterexamplePanel";
 import { DriftPanel } from "./components/DriftPanel";
 import { GuardrailPanel } from "./components/GuardrailPanel";
+import { ReviewModePanel } from "./components/ReviewModePanel";
 import { SpatialCanvas } from "./components/SpatialCanvas";
 
 const TEMPLATES = [
@@ -111,9 +112,14 @@ function normalizeGraphForYaml(g: IntentGraph): IntentGraph {
 export interface AppProps {
   onBackToHome?: () => void;
   initialPhase?: StudioPhase;
+  initialMode?: "builder" | "review";
 }
 
-export default function App({ onBackToHome, initialPhase }: AppProps = {}) {
+export default function App({
+  onBackToHome,
+  initialPhase,
+  initialMode = "builder",
+}: AppProps = {}) {
   const initial = useMemo(() => getInitialGraph(), []);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const lastSyncedYamlRef = useRef<string | null>(null);
@@ -122,6 +128,7 @@ export default function App({ onBackToHome, initialPhase }: AppProps = {}) {
   const activeRawRef = useRef<string>(initial.graph.intent?.raw ?? "");
   const issuesRef = useRef<AmbiguityIssue[]>([]);
 
+  const [studioMode, setStudioMode] = useState<"builder" | "review">(initialMode);
   const [phase, setPhase] = useState<StudioPhase>(initialPhase ?? "p1");
   const [outputTab, setOutputTab] = useState<OutputTab>("yaml");
 
@@ -736,6 +743,19 @@ export default function App({ onBackToHome, initialPhase }: AppProps = {}) {
                 )
               )}
               <button
+                onClick={() =>
+                  setStudioMode((m) => (m === "review" ? "builder" : "review"))
+                }
+                className={`text-[10px] font-mono px-2 py-0.5 rounded-full border transition ${
+                  studioMode === "review"
+                    ? "bg-indigo-500/20 border-indigo-400/50 text-indigo-200"
+                    : "bg-zinc-900 border-zinc-700 text-zinc-300 hover:border-indigo-400"
+                }`}
+                title="Toggle Plain-English Review Mode for PMs and Stakeholders"
+              >
+                {studioMode === "review" ? "Review Mode" : "Builder Mode"}
+              </button>
+              <button
                 onClick={() => setPhase("p5")}
                 className={`text-[10px] font-mono px-2 py-0.5 rounded-full border transition ${
                   driftReport.clean
@@ -1016,6 +1036,14 @@ export default function App({ onBackToHome, initialPhase }: AppProps = {}) {
           </div>
         )}
 
+        {studioMode === "review" ? (
+          <ReviewModePanel
+            graph={graph}
+            yamlPreview={compileToYaml(graph)}
+            onSwitchToBuilder={() => setStudioMode("builder")}
+          />
+        ) : (
+          <>
         {/* Phase Switcher & Spec ID */}
         <div className="flex flex-wrap items-center justify-between gap-3">
           <nav className="flex flex-wrap gap-2">
@@ -1463,6 +1491,8 @@ export default function App({ onBackToHome, initialPhase }: AppProps = {}) {
             </pre>
           </div>
         </div>
+          </>
+        )}
       </div>
     </div>
   );
