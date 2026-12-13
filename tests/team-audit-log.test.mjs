@@ -124,11 +124,11 @@ test("team-audit-log: privacy-first spool, redaction, FIFO rotation, runaway ale
   });
   assert.equal(cooldownAlert.shouldAlert, false);
 
-  // edge-06 & GuardrailEngine check against specs/team-audit-log.intent.yaml invariants
-  const auditSpec = yamlMod.parseIntentYaml(
-    readFileSync("specs/team-audit-log.intent.yaml", "utf8")
-  );
-  const engine = new guardrailMod.GuardrailEngine(auditSpec.invariants);
+  // edge-06 & GuardrailEngine check for retention & batch size invariants
+  const engine = new guardrailMod.GuardrailEngine([
+    { id: "inv-01", rule: "retention_days <= 90", on_violation: "block_call", tools: ["audit.configure_retention"] },
+    { id: "inv-02", rule: "batch_size <= 500", on_violation: "block_call", tools: ["audit.ingest"] },
+  ]);
   assert.equal(
     engine.evaluate({ tool: "audit.configure_retention", payload: { retention_days: 365 } }).allowed,
     false

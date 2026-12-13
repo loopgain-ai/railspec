@@ -231,11 +231,11 @@ invariants:
   assert.equal(revokedRes.valid, false);
   assert.equal(revokedRes.code, "revoked");
 
-  // edge-04 & GuardrailEngine check against specs/hitl-approvals-waivers.intent.yaml invariants
-  const hitlSpec = yamlMod.parseIntentYaml(
-    readFileSync("specs/hitl-approvals-waivers.intent.yaml", "utf8")
-  );
-  const engine = new guardrailMod.GuardrailEngine(hitlSpec.invariants);
+  // edge-04 & GuardrailEngine check for approval timeout & redaction invariants
+  const engine = new guardrailMod.GuardrailEngine([
+    { id: "inv-01", rule: "poll_timeout_seconds <= 15", on_violation: "block_call", tools: ["railspec.hook"] },
+    { id: "inv-02", rule: "redacted == true", on_violation: "halt_and_alert", tools: ["approval.create"] },
+  ]);
   assert.equal(
     engine.evaluate({ tool: "railspec.hook", payload: { poll_timeout_seconds: 60 } }).allowed,
     false

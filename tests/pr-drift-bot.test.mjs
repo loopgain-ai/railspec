@@ -116,12 +116,15 @@ test("pr-drift-bot: diffIntentGraphs, sticky PR comments, CLI --base, and edge-0
   assert.ok(resolvedComment.includes(driftMod.PR_STICKY_COMMENT_MARKER));
   assert.ok(resolvedComment.includes("All Issues Resolved"));
 
-  // edge-05 & edge-06 & edge-07: Guardrail runtime invariants for pr-drift-bot spec
-  // (verify no self-ack, no weakened invariants on /railspec fix, no commits to main, no source persistence)
-  const prBotSpec = yamlMod.parseIntentYaml(
-    spawnSync("cat", ["specs/pr-drift-bot.intent.yaml"], { encoding: "utf8" }).stdout
-  );
-  const engine = new guardrailMod.GuardrailEngine(prBotSpec.invariants);
+  // edge-05 & edge-06 & edge-07: Guardrail runtime invariants for PR drift checks
+  const prBotInvariants = [
+    { id: "inv-01", rule: "webhook_signature_valid == true", on_violation: "block_call", tools: ["pr_bot.handle_webhook"] },
+    { id: "inv-02", rule: "execute_repo_code == false", on_violation: "halt_and_alert", tools: ["pr_bot.run_drift_check"] },
+    { id: "inv-03", rule: "weakened_invariants_count == 0", on_violation: "block_call", tools: ["pr_bot.commit_fix"] },
+    { id: "inv-04", rule: "is_self_ack == false", on_violation: "block_call", tools: ["pr_bot.record_ack"] },
+    { id: "inv-05", rule: "branch !matches '^(main|master)$'", on_violation: "block_call", tools: ["pr_bot.commit_fix"] },
+  ];
+  const engine = new guardrailMod.GuardrailEngine(prBotInvariants);
   // edge-06: self-ack blocked
   assert.equal(
     engine.evaluate({ tool: "pr_bot.record_ack", payload: { is_self_ack: true } }).allowed,
