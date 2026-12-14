@@ -432,6 +432,7 @@ function printHelp() {
   console.log(`RailSpec CLI (Executable Intent · IR v0.2)
 
 Usage:
+  railspec status [--spec intent.yaml] [--json]
   railspec init [--template trial-expiry-notifier|refund-approval] [--out intent.yaml]
   railspec validate [--spec intent.yaml] [--all]
   railspec resolve [--spec intent.yaml] [--format json|yaml]
@@ -726,6 +727,123 @@ async function main() {
 
   try {
     switch (command) {
+      case "status": {
+        const { flags } = parseFlags(rest);
+        const explicitSpec =
+          typeof flags.spec === "string"
+            ? flags.spec
+            : process.env.RAILSPEC_SPEC_PATH || process.env.INTENT_SPEC_PATH;
+        const specPath =
+          explicitSpec ||
+          findSpecInDirectories([process.cwd()]) ||
+          join(process.cwd(), "intent.yaml");
+        const hasSpec = existsSync(specPath);
+
+        const credsPath = join(homedir(), ".railspec", "credentials.json");
+        const hasCloudToken = Boolean(
+          process.env.RAILSPEC_TOKEN?.trim() || existsSync(credsPath)
+        );
+        const waivers = listLocalWaivers();
+        const activeWaivers = waivers.filter(
+          (w) => Date.parse(w.expires_at) > Date.now()
+        );
+        const auditEntries = tailLocalAuditLog(500);
+
+        let specSummary: Record<string, unknown> = { found: false, specPath };
+        let packsStatus: {
+          localCount: number;
+          registryCount: number;
+          resolvedCleanly: boolean;
+          error?: string;
+        } = { localCount: 0, registryCount: 0, resolvedCleanly: true };
+
+        if (hasSpec) {
+          const graph = loadSpec(specPath);
+          const ext = graph.extends ?? [];
+          packsStatus.localCount = ext.filter((r) => !isRegistryRef(r)).length;
+          packsStatus.registryCount = ext.filter((r) => isRegistryRef(r)).length;
+          let resolved;
+          try {
+            resolved = ext.length > 0 ? resolveSpecFromDisk(specPath) : undefined;
+          } catch (err) {
+            packsStatus.resolvedCleanly = false;
+            packsStatus.error =
+              err instanceof Error ? err.message : String(err);
+          }
+          const drift = detectGraphDrift(graph, { resolved });
+          specSummary = {
+            found: true,
+            specPath: resolve(specPath),
+            id: graph.id,
+            version: graph.version,
+            kind: graph.kind ?? "spec",
+            bindings: graph.bindings.length,
+            assertions: graph.assertions.length,
+            invariants: resolved
+              ? resolved.effectiveInvariants.length
+              : graph.invariants.length,
+            driftClean: drift.clean,
+            driftErrors: drift.errorCount,
+            driftWarnings: drift.warningCount,
+          };
+        }
+
+        const statusPayload = {
+          plan: hasCloudToken ? "teams_connected" : "oss_free",
+          cloudAuthenticated: hasCloudToken,
+          spec: specSummary,
+          packs: packsStatus,
+          waivers: {
+            active: activeWaivers.length,
+            total: waivers.length,
+          },
+          auditSpool: {
+            queuedEvents: auditEntries.length,
+            mode: "governance_only",
+          },
+          features: {
+            localGuardrailsAndHooks: hasSpec,
+            localExtends: true,
+            contractDiffBase: true,
+            localAuditLog: true,
+            offlineEd25519Waivers: true,
+            studioReviewMode: true,
+            cloudRegistryAndSync: hasCloudToken,
+            cloudAuditSync: hasCloudToken,
+          },
+        };
+
+        if (flags.json === true) {
+          console.log(JSON.stringify(statusPayload, null, 2));
+        } else {
+          const check = (ok: boolean) => (ok ? "✓" : "○");
+          const lines = [
+            `RailSpec Status (${hasCloudToken ? "Teams · Cloud Connected" : "OSS Free · Local Mode"})`,
+            "",
+            hasSpec
+              ? `  Spec:         ${specSummary.id} (IR v${specSummary.version}) — ${specSummary.bindings} bindings, ${specSummary.assertions} assertions, ${specSummary.invariants} active guardrails`
+              : `  Spec:         No intent.yaml found (run 'npx railspec init')`,
+            hasSpec
+              ? `  Drift:        ${specSummary.driftClean ? "CLEAN (0 errors, 0 warnings)" : `${specSummary.driftErrors} error(s), ${specSummary.driftWarnings} warning(s)`}`
+              : "",
+            `  Shared Packs: ${packsStatus.localCount} local, ${packsStatus.registryCount} registry (${packsStatus.resolvedCleanly ? "verified offline" : `sync needed: ${packsStatus.error}`})`,
+            `  Waivers:      ${activeWaivers.length} active local Ed25519 waiver(s)`,
+            `  Audit Spool:  ${auditEntries.length} redacted event(s) queued (governance_only)`,
+            "",
+            "Active Features:",
+            `  ${check(statusPayload.features.localGuardrailsAndHooks)} Local Guardrails & PreToolUse Hooks (<5ms offline)`,
+            `  ${check(statusPayload.features.localExtends)} Shared Packs via extends (local paths free in OSS)`,
+            `  ${check(statusPayload.features.contractDiffBase)} Contract Regression Diff (railspec drift --base main)`,
+            `  ${check(statusPayload.features.localAuditLog)} Privacy-First Local Audit Log (railspec audit tail/preview)`,
+            `  ${check(statusPayload.features.offlineEd25519Waivers)} Offline Ed25519 Waiver Verification (railspec waiver list)`,
+            `  ${check(statusPayload.features.studioReviewMode)} Studio Plain-English Review Mode`,
+            `  ${check(statusPayload.features.cloudRegistryAndSync)} Teams Cloud Registry, PR Drift Bot & Slack Approvals${hasCloudToken ? "" : " (set RAILSPEC_TOKEN or join Teams at railspec.dev)"}`,
+          ].filter((l) => l !== "");
+          console.log(lines.join("\n"));
+        }
+        break;
+      }
+
       case "init": {
         const { flags } = parseFlags(rest);
         const templateName =

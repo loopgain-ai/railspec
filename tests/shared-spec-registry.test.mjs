@@ -410,4 +410,17 @@ bindings: []
       }),
     /immutable/
   );
+
+  // CLI `railspec status --json` reports active features, spec, and offline packs cleanly
+  const statusRes = spawnSync(
+    "node",
+    ["dist-mcp/intent-cli.mjs", "status", "--spec", join(tmpRepo, "intent.yaml"), "--json"],
+    { encoding: "utf8", env: { ...process.env, RAILSPEC_TOKEN: "" } }
+  );
+  assert.equal(statusRes.status, 0, statusRes.stderr);
+  const statusJson = JSON.parse(statusRes.stdout);
+  assert.equal(statusJson.spec.found, true);
+  assert.equal(statusJson.packs.localCount, 1);
+  assert.equal(statusJson.packs.resolvedCleanly, true);
+  assert.equal(statusJson.features.localGuardrailsAndHooks, true);
 });
