@@ -1544,6 +1544,116 @@ export function LandingPage({ onOpenStudio }: LandingPageProps) {
           </div>
         </section>
 
+        {/* Plans & Teams Section */}
+        <section id="pricing" className="py-20 sm:py-24 border-b border-zinc-800/70">
+          <div className="mx-auto max-w-6xl px-4 sm:px-6 lg:px-8">
+            <div className="max-w-2xl">
+              <span className="font-mono text-xs uppercase tracking-wider text-indigo-400">
+                Open Core &amp; Teams
+              </span>
+              <h2 className="mt-2 text-3xl font-bold tracking-tight text-white sm:text-4xl">
+                Free for individual devs. Built to scale across teams.
+              </h2>
+              <p className="mt-3 text-base text-zinc-400">
+                The entire local execution loop—CLI, MCP server, PreToolUse hooks, offline{" "}
+                <code className="font-mono text-zinc-200">extends</code>, and Studio—stays free
+                forever under Apache 2.0. Upgrade to Teams for multi-repo governance.
+              </p>
+            </div>
+
+            <div className="mt-10 grid gap-6 lg:grid-cols-2">
+              {/* OSS Free */}
+              <div className="rounded-2xl border border-zinc-800 bg-zinc-900/40 p-6 sm:p-8 flex flex-col justify-between">
+                <div>
+                  <div className="flex items-center justify-between gap-2">
+                    <h3 className="text-xl font-semibold text-white">Open Source</h3>
+                    <span className="rounded-full border border-zinc-700 bg-zinc-900 px-2.5 py-0.5 font-mono text-xs text-zinc-300">
+                      Apache 2.0
+                    </span>
+                  </div>
+                  <div className="mt-4 flex items-baseline gap-1">
+                    <span className="text-4xl font-bold text-white">$0</span>
+                    <span className="text-sm text-zinc-400">forever</span>
+                  </div>
+                  <p className="mt-3 text-sm text-zinc-400">
+                    Everything you need to spec, test, and guard AI coding agents inside a
+                    repository.
+                  </p>
+                  <ul className="mt-6 space-y-2.5 text-sm text-zinc-300">
+                    {[
+                      "Full CLI, MCP server/proxy & PreToolUse hooks (<5ms offline)",
+                      "Local relative-path extends for monorepos",
+                      "Contract regression diff (railspec drift --base main)",
+                      "Client-side secret redaction & local audit log (railspec audit tail)",
+                      "Offline Ed25519 waiver verification & Studio Review Mode",
+                    ].map((item) => (
+                      <li key={item} className="flex items-start gap-2.5">
+                        <CheckIcon className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
+                        <span>{item}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+                <div className="mt-8">
+                  <button
+                    type="button"
+                    onClick={() => onOpenStudio()}
+                    className="w-full rounded-lg border border-zinc-700 bg-zinc-900 px-4 py-2.5 text-sm font-semibold text-white hover:border-zinc-500 transition cursor-pointer"
+                  >
+                    Open Interactive Studio
+                  </button>
+                </div>
+              </div>
+
+              {/* Teams */}
+              <div className="rounded-2xl border border-indigo-500/40 bg-indigo-950/20 p-6 sm:p-8 flex flex-col justify-between">
+                <div>
+                  <div className="flex items-center justify-between gap-2">
+                    <h3 className="text-xl font-semibold text-white">RailSpec Teams</h3>
+                    <span className="rounded-full border border-indigo-400/40 bg-indigo-500/15 px-2.5 py-0.5 font-mono text-xs text-indigo-300">
+                      Early Access
+                    </span>
+                  </div>
+                  <div className="mt-4 flex items-baseline gap-1">
+                    <span className="text-4xl font-bold text-white">$25</span>
+                    <span className="text-sm text-zinc-400">/ active seat / mo</span>
+                  </div>
+                  <p className="mt-3 text-sm text-zinc-300">
+                    Shared org specs, PR drift enforcement, Slack approvals, and centralized
+                    audit logs.{" "}
+                    <strong className="text-indigo-200">
+                      Stakeholder Reviewers (PM, Finance, Security) are always free.
+                    </strong>
+                  </p>
+                  <ul className="mt-6 space-y-2.5 text-sm text-zinc-200">
+                    {[
+                      "Private Org Spec & Guardrail Registry (@org/pack@semver + Fleet Adoption)",
+                      "GitHub / GitLab PR Drift Bot (silent when clean, /railspec ack & fix)",
+                      "Slack / Teams require_approval cards & auto-expiring Ed25519 waivers",
+                      "30–90 day searchable Team Audit Log, Noisy Rule Detector & CSV/JSON export",
+                      "Hosted Studio with Two-Way Git Sync, Managed LLM / BYOK & free Reviewers",
+                      "Zero lock-in: local intent.yaml, lockfiles & hooks keep working even offline",
+                    ].map((item) => (
+                      <li key={item} className="flex items-start gap-2.5">
+                        <CheckIcon className="w-4 h-4 text-indigo-400 shrink-0 mt-0.5" />
+                        <span>{item}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+                <div className="mt-8">
+                  <a
+                    href="#updates"
+                    className="block w-full text-center rounded-lg bg-indigo-500 px-4 py-2.5 text-sm font-semibold text-white hover:bg-indigo-400 transition"
+                  >
+                    Join Teams Early Access
+                  </a>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
         {/* FAQ Section (matches FAQPage JSON-LD for SEO & AI Search Optimization) */}
         <section id="faq" className="py-20 sm:py-24 border-b border-zinc-800/70">
           <div className="mx-auto max-w-4xl px-4 sm:px-6 lg:px-8">
