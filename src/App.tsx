@@ -808,7 +808,7 @@ export default function App({
                 </span>
               )}
             </div>
-            <p className="text-xs text-zinc-400">
+            <p className="text-xs text-zinc-400 break-words [overflow-wrap:anywhere]">
               {mcp.specPath
                 ? `File: ${mcp.specPath}`
                 : mcp.workspaceRoot && !mcp.initialized
