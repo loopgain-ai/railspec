@@ -48,6 +48,12 @@ import {
   listLocalWaivers,
   revokeLocalWaiver,
 } from "./waiver-store";
+import {
+  clearStoredCredentials,
+  readStoredCredentials,
+  resolveAuthToken,
+  runDeviceLogin,
+} from "./credentials";
 
 const STARTER_TEMPLATES: Record<string, IntentGraph> = {
   "trial-expiry-notifier": {
@@ -433,6 +439,8 @@ function printHelp() {
 
 Usage:
   railspec status [--spec intent.yaml] [--json]
+  railspec login [--endpoint https://...] [--no-browser]
+  railspec logout
   railspec init [--template trial-expiry-notifier|refund-approval] [--out intent.yaml]
   railspec validate [--spec intent.yaml] [--all]
   railspec resolve [--spec intent.yaml] [--format json|yaml]
@@ -739,9 +747,9 @@ async function main() {
           join(process.cwd(), "intent.yaml");
         const hasSpec = existsSync(specPath);
 
-        const credsPath = join(homedir(), ".railspec", "credentials.json");
+        const storedCreds = readStoredCredentials();
         const hasCloudToken = Boolean(
-          process.env.RAILSPEC_TOKEN?.trim() || existsSync(credsPath)
+          process.env.RAILSPEC_TOKEN?.trim() || storedCreds?.accessToken
         );
         const waivers = listLocalWaivers();
         const activeWaivers = waivers.filter(
@@ -791,6 +799,7 @@ async function main() {
         const statusPayload = {
           plan: hasCloudToken ? "teams_connected" : "oss_free",
           cloudAuthenticated: hasCloudToken,
+          ...(storedCreds?.orgSlug ? { orgSlug: storedCreds.orgSlug } : {}),
           spec: specSummary,
           packs: packsStatus,
           waivers: {
@@ -818,7 +827,7 @@ async function main() {
         } else {
           const check = (ok: boolean) => (ok ? "✓" : "○");
           const lines = [
-            `RailSpec Status (${hasCloudToken ? "Teams · Cloud Connected" : "OSS Free · Local Mode"})`,
+            `RailSpec Status (${hasCloudToken ? `Teams · Cloud Connected${storedCreds?.orgSlug ? ` (@${storedCreds.orgSlug})` : ""}` : "OSS Free · Local Mode"})`,
             "",
             hasSpec
               ? `  Spec:         ${specSummary.id} (IR v${specSummary.version}) — ${specSummary.bindings} bindings, ${specSummary.assertions} assertions, ${specSummary.invariants} active guardrails`
@@ -837,10 +846,45 @@ async function main() {
             `  ${check(statusPayload.features.localAuditLog)} Privacy-First Local Audit Log (railspec audit tail/preview)`,
             `  ${check(statusPayload.features.offlineEd25519Waivers)} Offline Ed25519 Waiver Verification (railspec waiver list)`,
             `  ${check(statusPayload.features.studioReviewMode)} Studio Plain-English Review Mode`,
-            `  ${check(statusPayload.features.cloudRegistryAndSync)} Teams Cloud Registry, PR Drift Bot & Slack Approvals${hasCloudToken ? "" : " (set RAILSPEC_TOKEN or join Teams at railspec.dev)"}`,
+            `  ${check(statusPayload.features.cloudRegistryAndSync)} Teams Cloud Registry, PR Drift Bot & Slack Approvals${hasCloudToken ? "" : " (run 'npx railspec login' or set RAILSPEC_TOKEN)"}`,
           ].filter((l) => l !== "");
           console.log(lines.join("\n"));
         }
+        break;
+      }
+
+      case "login": {
+        const { flags } = parseFlags(rest);
+        const endpoint =
+          typeof flags.endpoint === "string" ? flags.endpoint : undefined;
+        const noBrowser = flags["no-browser"] === true;
+        const result = await runDeviceLogin({
+          endpoint,
+          noBrowser,
+          onPrompt: ({ userCode, verificationUri, browserOpened }) => {
+            console.log(`RailSpec Device Login`);
+            console.log(`  1. Open:  ${verificationUri}`);
+            console.log(`  2. Code:  ${userCode}`);
+            if (browserOpened) {
+              console.log(`  (Opened browser automatically — waiting for approval...)`);
+            } else {
+              console.log(`  Waiting for browser approval...`);
+            }
+          },
+        });
+        console.log(
+          `\n✓ Signed in to @${result.credentials.orgSlug} — credentials saved to ${result.credentialsPath} (0600).`
+        );
+        break;
+      }
+
+      case "logout": {
+        const removed = clearStoredCredentials();
+        console.log(
+          removed
+            ? "Signed out and removed local RailSpec credentials."
+            : "No local RailSpec credentials found."
+        );
         break;
       }
 
@@ -1491,7 +1535,7 @@ async function main() {
               : process.env.RAILSPEC_CLOUD_URL || "https://api.railspec.dev";
           const result = await flushAuditSpool({
             endpointUrl,
-            token: process.env.RAILSPEC_TOKEN,
+            token: resolveAuthToken(),
           });
           console.log(JSON.stringify(result, null, 2));
           break;
