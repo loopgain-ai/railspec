@@ -1,5 +1,13 @@
 export const DEFAULT_FROM_EMAIL = "RailSpec <updates@railspec.dev>";
 
+// CASL: every commercial email must name the sender, a mailing address and a
+// way to reach them. Keep the address working for at least 60 days after each send.
+export const SENDER_NAME = "LoopGain Technologies Inc.";
+export const SENDER_MAILING_ADDRESS =
+  "551 Lakeshore Rd E, Suite 285, Mississauga, ON L5G 0A8, Canada";
+export const SENDER_CONTACT_EMAIL = "hello@railspec.dev";
+const SENDER_LINE = `${SENDER_NAME}, ${SENDER_MAILING_ADDRESS} · ${SENDER_CONTACT_EMAIL}`;
+
 export interface EmailContent {
   subject: string;
   html: string;
@@ -93,9 +101,11 @@ export function buildRailSpecEmailLayout(
     ? `You received this update because you subscribed on railspec.dev. No spam, no third-party tracking. <a href="{{{RESEND_UNSUBSCRIBE_URL}}}" style="color:#a1a1aa;text-decoration:underline;">Unsubscribe</a>.`
     : `You received this confirmation because you subscribed to RailSpec updates on railspec.dev. No spam, no third-party tracking, and you can unsubscribe anytime from any future update.`;
 
+  const senderHtml = `${escapeHtml(SENDER_NAME)}, ${escapeHtml(SENDER_MAILING_ADDRESS)} &middot; <a href="mailto:${SENDER_CONTACT_EMAIL}" style="color:#a1a1aa;text-decoration:underline;">${SENDER_CONTACT_EMAIL}</a>`;
+
   const footerText = includeBroadcastUnsubscribe
-    ? "You received this update because you subscribed on railspec.dev.\nUnsubscribe: {{{RESEND_UNSUBSCRIBE_URL}}}\nRailSpec · https://railspec.dev"
-    : "You received this confirmation because you subscribed on railspec.dev.\nNo spam, no third-party tracking, unsubscribe anytime from any future update.\nRailSpec · https://railspec.dev";
+    ? "You received this update because you subscribed on railspec.dev.\nUnsubscribe: {{{RESEND_UNSUBSCRIBE_URL}}}\nRailSpec · https://railspec.dev\n" + SENDER_LINE
+    : "You received this confirmation because you subscribed on railspec.dev.\nNo spam, no third-party tracking, unsubscribe anytime from any future update.\nRailSpec · https://railspec.dev\n" + SENDER_LINE;
 
   const text = [
     heading,
@@ -222,6 +232,8 @@ ${highlightRowsHtml}
             <tr>
               <td style="padding:18px 32px;background-color:#0c0c10;border-top:1px solid #1f1f24;font-size:12px;line-height:1.55;color:#71717a;">
                 ${footerHtml}
+                <br /><br />
+                ${senderHtml}
               </td>
             </tr>
           </table>
