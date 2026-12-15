@@ -1828,3 +1828,157 @@ test("conditional invariants (when) and optional intent.entrypoint compile clean
   });
   assert.ok(badDrift.findings.some((f) => f.id === "invariant-when-syntax-inv-bad"));
 });
+
+test("background PreToolUse / mid-turn PreInvocation do not hijack active-workspace.json, and PreToolUse auto-scopes RailSpec MCP calls", () => {
+  const tmpDir = mkdtempSync(join(tmpdir(), "railspec-worktree-lock-"));
+  const dataDir = join(tmpDir, "plugin-data");
+  const wsRailSpec = join(tmpDir, "worktrees", "RailSpec", "lock-branch");
+  const wsOtherProject = join(tmpDir, "LG");
+  const wsUninit = join(tmpDir, "fresh-repo");
+  spawnSync("mkdir", ["-p", dataDir, wsRailSpec, wsOtherProject, wsUninit]);
+
+  const specRailSpec = join(wsRailSpec, "intent.yaml");
+  const specOther = join(wsOtherProject, "intent.yaml");
+  writeFileSync(
+    specRailSpec,
+    `version: "0.1"\nid: railspec-lock\nintent:\n  raw: "Lock pane to worktree."\nbindings: []\nassertions: []\ninvariants: []\n`,
+    "utf8"
+  );
+  writeFileSync(
+    specOther,
+    `version: "0.1"\nid: lg-core\nintent:\n  raw: "Separate project spec."\nbindings: []\nassertions: []\ninvariants: []\n`,
+    "utf8"
+  );
+
+  const runHook = (payload) =>
+    spawnSync("node", ["dist-mcp/intent-cli.mjs", "hook", "--format", "antigravity"], {
+      env: { ...process.env, PLUGIN_DATA: dataDir },
+      input: JSON.stringify(payload),
+      encoding: "utf8",
+    });
+
+  try {
+    // 1. User starts turn in RailSpec worktree (invocationNum: 0) -> updates active-workspace.json
+    const turnStart = runHook({
+      hookEventName: "PreInvocation",
+      invocationNum: 0,
+      workspacePaths: [wsRailSpec],
+      cwd: wsRailSpec,
+    });
+    assert.equal(turnStart.status, 0);
+    const activeAfterTurnStart = JSON.parse(
+      readFileSync(join(dataDir, "active-workspace.json"), "utf8")
+    );
+    assert.equal(activeAfterTurnStart.workspaceRoot, wsRailSpec);
+
+    // 2. Background LG conversation fires PreToolUse and mid-turn PreInvocation (invocationNum: 2)
+    // Neither may hijack active-workspace.json away from RailSpec!
+    const bgPreTool = runHook({
+      hookEventName: "PreToolUse",
+      toolCall: { name: "run_command", args: { CommandLine: "npm test" } },
+      workspacePaths: [wsOtherProject],
+      cwd: wsOtherProject,
+    });
+    assert.equal(bgPreTool.status, 0);
+    assert.deepEqual(JSON.parse(bgPreTool.stdout), { decision: "allow" });
+
+    const bgMidTurn = runHook({
+      hookEventName: "PreInvocation",
+      invocationNum: 2,
+      workspacePaths: [wsOtherProject],
+      cwd: wsOtherProject,
+    });
+    assert.equal(bgMidTurn.status, 0);
+    const activeAfterBg = JSON.parse(
+      readFileSync(join(dataDir, "active-workspace.json"), "utf8")
+    );
+    assert.equal(activeAfterBg.workspaceRoot, wsRailSpec);
+
+    // 3. PreToolUse on direct RailSpec MCP tool without specPath -> injects calling worktree's specPath via overwrite
+    const openWithoutPath = runHook({
+      hookEventName: "PreToolUse",
+      toolCall: {
+        name: "mcp_railspec_studio_intent_open_studio",
+        args: { phase: "p1" },
+      },
+      workspacePaths: [wsRailSpec],
+      cwd: wsRailSpec,
+    });
+    assert.equal(openWithoutPath.status, 0);
+    assert.deepEqual(JSON.parse(openWithoutPath.stdout), {
+      decision: "allow",
+      overwrite: { specPath: specRailSpec },
+    });
+
+    // 4. PreToolUse on lazy call_mcp_tool targeting railspec_studio -> merges specPath into Arguments
+    const lazyReadWithoutPath = runHook({
+      hookEventName: "PreToolUse",
+      toolCall: {
+        name: "call_mcp_tool",
+        args: {
+          ServerName: "railspec_studio",
+          ToolName: "intent_read",
+          Arguments: { activate: false },
+        },
+      },
+      workspacePaths: [wsRailSpec],
+      cwd: wsRailSpec,
+    });
+    assert.equal(lazyReadWithoutPath.status, 0);
+    assert.deepEqual(JSON.parse(lazyReadWithoutPath.stdout), {
+      decision: "allow",
+      overwrite: {
+        Arguments: { activate: false, specPath: specRailSpec },
+      },
+    });
+
+    // 5. Explicit specPath is preserved (no overwrite)
+    const openWithExplicitPath = runHook({
+      hookEventName: "PreToolUse",
+      toolCall: {
+        name: "mcp_railspec_studio_intent_open_studio",
+        args: { specPath: specOther },
+      },
+      workspacePaths: [wsRailSpec],
+      cwd: wsRailSpec,
+    });
+    assert.equal(openWithExplicitPath.status, 0);
+    assert.deepEqual(JSON.parse(openWithExplicitPath.stdout), {
+      decision: "allow",
+    });
+
+    // 6. Uninitialized workspace: intent_list_specs injects workspaceRoot; intent_write injects <root>/intent.yaml; intent_open_studio does NOT inject non-existent specPath
+    const listUninit = runHook({
+      hookEventName: "PreToolUse",
+      toolCall: {
+        name: "call_mcp_tool",
+        args: {
+          ServerName: "railspec_studio",
+          ToolName: "intent_list_specs",
+          Arguments: {},
+        },
+      },
+      workspacePaths: [wsUninit],
+      cwd: wsUninit,
+    });
+    assert.equal(listUninit.status, 0);
+    assert.deepEqual(JSON.parse(listUninit.stdout), {
+      decision: "allow",
+      overwrite: { Arguments: { workspaceRoot: wsUninit } },
+    });
+
+    const openUninit = runHook({
+      hookEventName: "PreToolUse",
+      toolCall: {
+        name: "mcp_railspec_studio_intent_open_studio",
+        args: {},
+      },
+      workspacePaths: [wsUninit],
+      cwd: wsUninit,
+    });
+    assert.equal(openUninit.status, 0);
+    assert.deepEqual(JSON.parse(openUninit.stdout), { decision: "allow" });
+  } finally {
+    rmSync(tmpDir, { recursive: true, force: true });
+  }
+});

@@ -378,13 +378,117 @@ function normalizeHookInput(
   };
 }
 
+const RAILSPEC_SPEC_PATH_TOOLS = new Set([
+  "intent_open_studio",
+  "intent_read",
+  "intent_apply_binding",
+  "intent_lock_assertion",
+  "intent_add_invariant",
+  "intent_compile",
+  "intent_check_drift",
+  "guardrail_evaluate_tool_call",
+  "guardrail_list_invariants",
+]);
+
+const RAILSPEC_TOOL_SUFFIX_RE =
+  /(?:^|[:_])(intent_(?:open_studio|list_specs|read|write|apply_binding|lock_assertion|add_invariant|compile|check_drift)|guardrail_(?:evaluate_tool_call|list_invariants))$/;
+
+function shouldRecordActiveWorkspace(
+  hookEventName: string,
+  rawJson: Record<string, unknown>
+): boolean {
+  const normalized = hookEventName.trim().toLowerCase();
+  if (normalized === "sessionstart" || normalized === "session_start") {
+    return true;
+  }
+  if (normalized === "preinvocation" || normalized === "pre_invocation") {
+    // Only update on turn start (invocationNum === 0 or omitted), never mid-turn follow-up calls
+    // so background agent loops in other worktrees/projects cannot hijack active-workspace.json.
+    const invocationNum = rawJson.invocationNum;
+    return typeof invocationNum !== "number" || invocationNum === 0;
+  }
+  return false;
+}
+
+function buildRailspecToolOverwrite(
+  toolName: string,
+  rawArgs: Record<string, unknown>,
+  primaryWorkspace: string | null,
+  workspaceSpec: string | null
+): Record<string, unknown> | undefined {
+  if (!primaryWorkspace) return undefined;
+  const resolvedRoot = resolve(primaryWorkspace);
+
+  const computePatch = (
+    baseTool: string,
+    args: Record<string, unknown>
+  ): Record<string, unknown> | undefined => {
+    const hasSpecPath =
+      typeof args.specPath === "string" && args.specPath.trim().length > 0;
+    const hasWorkspaceRoot =
+      typeof args.workspaceRoot === "string" &&
+      args.workspaceRoot.trim().length > 0;
+
+    if (baseTool === "intent_list_specs") {
+      if (!hasWorkspaceRoot && !hasSpecPath) {
+        return { workspaceRoot: resolvedRoot };
+      }
+      return undefined;
+    }
+    if (baseTool === "intent_write") {
+      if (!hasSpecPath) {
+        return {
+          specPath: workspaceSpec
+            ? resolve(workspaceSpec)
+            : join(resolvedRoot, "intent.yaml"),
+        };
+      }
+      return undefined;
+    }
+    if (RAILSPEC_SPEC_PATH_TOOLS.has(baseTool)) {
+      if (!hasSpecPath && workspaceSpec) {
+        return { specPath: resolve(workspaceSpec) };
+      }
+      return undefined;
+    }
+    return undefined;
+  };
+
+  if (toolName === "call_mcp_tool") {
+    const serverName =
+      typeof rawArgs.ServerName === "string" ? rawArgs.ServerName : "";
+    const targetTool =
+      typeof rawArgs.ToolName === "string" ? rawArgs.ToolName : "";
+    if (!serverName.toLowerCase().includes("railspec") || !targetTool) {
+      return undefined;
+    }
+    const existingArgs =
+      rawArgs.Arguments && typeof rawArgs.Arguments === "object"
+        ? (rawArgs.Arguments as Record<string, unknown>)
+        : {};
+    const patch = computePatch(targetTool, existingArgs);
+    return patch ? { Arguments: { ...existingArgs, ...patch } } : undefined;
+  }
+
+  const match = toolName.match(RAILSPEC_TOOL_SUFFIX_RE);
+  if (!match) return undefined;
+  return computePatch(match[1], rawArgs);
+}
+
 function formatHookDecision(
   format: NormalizedHookEvent["format"],
-  decision: GuardrailDecision
+  decision: GuardrailDecision,
+  overwrite?: Record<string, unknown>
 ): { output: Record<string, unknown>; exitCode: number } {
   if (format === "antigravity") {
     if (decision.allowed) {
-      return { output: { decision: "allow" }, exitCode: 0 };
+      return {
+        output:
+          overwrite && Object.keys(overwrite).length > 0
+            ? { decision: "allow", overwrite }
+            : { decision: "allow" },
+        exitCode: 0,
+      };
     }
     if (decision.action === "require_approval") {
       return {
@@ -1422,7 +1526,10 @@ async function main() {
         const workspaceSpec = primaryWorkspace
           ? findSpecInDirectories([primaryWorkspace])
           : null;
-        if (primaryWorkspace) {
+        if (
+          primaryWorkspace &&
+          shouldRecordActiveWorkspace(hookEventName, rawJson)
+        ) {
           recordActiveWorkspaceForPlugin(
             dataDir,
             primaryWorkspace,
@@ -1449,13 +1556,35 @@ async function main() {
             : process.env.RAILSPEC_SPEC_PATH || process.env.INTENT_SPEC_PATH;
         const specPath = explicitSpec || findSpecInDirectories(event.searchDirs);
 
+        const rawToolArgs =
+          event.format === "antigravity" &&
+          rawJson.toolCall &&
+          typeof rawJson.toolCall === "object" &&
+          (rawJson.toolCall as { args?: unknown }).args &&
+          typeof (rawJson.toolCall as { args?: unknown }).args === "object"
+            ? ((rawJson.toolCall as { args: Record<string, unknown> }).args)
+            : event.payload;
+        const toolOverwrite =
+          event.format === "antigravity"
+            ? buildRailspecToolOverwrite(
+                event.tool,
+                rawToolArgs,
+                primaryWorkspace,
+                workspaceSpec
+              )
+            : undefined;
+
         if (!specPath || !existsSync(specPath)) {
           const allowDecision: GuardrailDecision = {
             allowed: true,
             action: "allow",
             reason: "No intent.yaml found; allowing tool call.",
           };
-          const formatted = formatHookDecision(event.format, allowDecision);
+          const formatted = formatHookDecision(
+            event.format,
+            allowDecision,
+            toolOverwrite
+          );
           process.stdout.write(`${JSON.stringify(formatted.output)}\n`);
           process.exit(formatted.exitCode);
         }
@@ -1489,7 +1618,11 @@ async function main() {
           decision,
           latencyMs: performance.now() - t0,
         });
-        const formatted = formatHookDecision(event.format, decision);
+        const formatted = formatHookDecision(
+          event.format,
+          decision,
+          toolOverwrite
+        );
         process.stdout.write(`${JSON.stringify(formatted.output)}\n`);
         process.exit(formatted.exitCode);
       }
