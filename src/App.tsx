@@ -89,6 +89,22 @@ function getInitialGraph(): { graph: IntentGraph; restoredAt: string | null } {
   };
 }
 
+function formatWorkspaceLabel(
+  workspaceRoot: string | null | undefined,
+  fallbackName?: string
+): string {
+  if (workspaceRoot) {
+    const normalized = workspaceRoot.replace(/\\/g, "/").replace(/\/+$/, "");
+    const wtMatch = normalized.match(/\/worktrees\/([^/]+)\/([^/]+)$/);
+    if (wtMatch) {
+      return `${wtMatch[1]} / ${wtMatch[2]}`;
+    }
+    const base = normalized.split("/").pop();
+    if (base) return base;
+  }
+  return fallbackName || "workspace";
+}
+
 function normalizeGraphForYaml(g: IntentGraph): IntentGraph {
   return {
     version: g.version ?? "0.1",
@@ -768,6 +784,16 @@ export default function App({
                   ? "0 drift"
                   : `${driftReport.findings.length} drift`}
               </button>
+              {mcp.isConnected &&
+                mcp.isLocked &&
+                (mcp.workspaceRoot || mcp.specPath) && (
+                  <span
+                    className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-sky-500/15 border border-sky-400/30 text-sky-300 max-w-[260px] truncate"
+                    title={`Locked to ${mcp.specPath ?? mcp.workspaceRoot} — background conversations in other worktrees or projects will not switch this pane.`}
+                  >
+                    Locked: {formatWorkspaceLabel(mcp.workspaceRoot)}
+                  </span>
+                )}
               {formattedSavedTime && (
                 <span className="text-[10px] font-mono text-zinc-500">
                   {mcp.isConnected ? "Synced" : "Autosaved"} {formattedSavedTime}
@@ -786,9 +812,7 @@ export default function App({
           <div className="flex flex-wrap items-center gap-2">
             {isRealProjectMode ? (
               <>
-                {!mcp.canSendMessage &&
-                  mcp.recentWorkspaces.length > 1 &&
-                  mcp.canCallServerTools && (
+                {mcp.recentWorkspaces.length > 1 && mcp.canCallServerTools && (
                     <select
                       value={mcp.workspaceRoot ?? ""}
                       onChange={async (e) => {
@@ -801,13 +825,13 @@ export default function App({
                         if (ok) {
                           setNotice({
                             kind: "info",
-                            text: `Switched project to ${target.name}.`,
+                            text: `Locked pane to ${formatWorkspaceLabel(target.workspaceRoot, target.name)}.`,
                           });
                         }
                       }}
-                      aria-label="Switch project"
-                      title="Switch project"
-                      className="text-xs px-2.5 py-1.5 rounded-md bg-zinc-900 border border-zinc-700 hover:border-indigo-400 text-zinc-200 font-mono max-w-[180px]"
+                      aria-label="Switch project or worktree"
+                      title="Switch project or worktree"
+                      className="text-xs px-2.5 py-1.5 rounded-md bg-zinc-900 border border-zinc-700 hover:border-indigo-400 text-zinc-200 font-mono max-w-[220px]"
                     >
                       {mcp.recentWorkspaces.map((w) => (
                         <option
@@ -815,7 +839,7 @@ export default function App({
                           value={w.workspaceRoot}
                           disabled={!w.specPath && !w.active}
                         >
-                          {w.name}
+                          {formatWorkspaceLabel(w.workspaceRoot, w.name)}
                         </option>
                       ))}
                     </select>
