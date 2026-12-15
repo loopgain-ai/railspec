@@ -224,7 +224,7 @@ export function DriftPanel({
           </div>
 
           {finalAudit.reportPath && (
-            <div className="text-[11px] font-mono text-zinc-500">
+            <div className="text-[11px] font-mono text-zinc-500 break-all">
               Report: {finalAudit.reportPath}
             </div>
           )}

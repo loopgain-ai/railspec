@@ -48,6 +48,7 @@ export interface McpAppBridge {
   isConnected: boolean;
   initialized: boolean;
   isLocked: boolean;
+  openedViaEntrypoint: boolean;
   workspaceRoot: string | null;
   specPath: string | null;
   availableSpecs: WorkspaceSpecEntry[];
@@ -288,6 +289,7 @@ export function useMcpAppBridge(
   const [isConnected, setIsConnected] = useState(false);
   const [initialized, setInitialized] = useState(true);
   const [isLocked, setIsLocked] = useState(false);
+  const [openedViaEntrypoint, setOpenedViaEntrypoint] = useState(false);
   const [workspaceRoot, setWorkspaceRoot] = useState<string | null>(null);
   const [specPath, setSpecPath] = useState<string | null>(null);
   const [availableSpecs, setAvailableSpecs] = useState<WorkspaceSpecEntry[]>(
@@ -318,11 +320,13 @@ export function useMcpAppBridge(
         pinnedSpecPathRef.current = args.specPath.trim();
         pinnedWorkspaceRootRef.current = null;
         setIsLocked(true);
+        setOpenedViaEntrypoint(false);
       } else {
         // Entrypoint launch `{}`: clear until the imminent ontoolresult hydrates and locks this pane
         pinnedSpecPathRef.current = null;
         pinnedWorkspaceRootRef.current = null;
         setIsLocked(false);
+        setOpenedViaEntrypoint(true);
       }
     };
 
@@ -512,6 +516,7 @@ export function useMcpAppBridge(
           pinnedSpecPathRef.current = targetSpecPath;
           pinnedWorkspaceRootRef.current = null;
           setIsLocked(true);
+          setOpenedViaEntrypoint(false);
         }
         const requestedPath = resolvePinnedPollTarget(
           targetSpecPath,
@@ -836,6 +841,7 @@ export function useMcpAppBridge(
       isConnected,
       initialized,
       isLocked,
+      openedViaEntrypoint,
       workspaceRoot,
       specPath,
       availableSpecs,
@@ -865,6 +871,7 @@ export function useMcpAppBridge(
       isConnected,
       initialized,
       isLocked,
+      openedViaEntrypoint,
       workspaceRoot,
       specPath,
       availableSpecs,
