@@ -1,0 +1,127 @@
+version: '0.1'
+id: railspec-diff-gate
+intent:
+  raw: >-
+    Reject agent diffs that tamper with locked generated tests, add escape hatches, mock the spec
+    entrypoint, or weaken intent.yaml invariants.
+  entrypoint:
+    module: ./src/runtime/diff-gate
+    function: evaluateDiffGate
+bindings:
+  - id: bind-1
+    phrase: locked generated tests
+    start: 36
+    end: 58
+    type: entity
+    schema_ref: src/engine/compiler.ts#RAILSPEC_GENERATED_MARKER
+    definition: >-
+      Vitest or pytest assertion files carrying the @railspec-generated provenance header (or
+      explicitly listed in lockedTestPaths); any modification or deletion not matching fresh
+      compileToVitest/compileToPytest output yields locked_test_edit (action: reject_edit).
+  - id: bind-2
+    phrase: escape hatches
+    start: 64
+    end: 78
+    type: custom
+    schema_ref: src/runtime/diff-gate.ts#evaluateDiffGate
+    definition: >-
+      Added lines introducing test skips (.skip/.only/.todo, xit/xtest, @pytest.mark.skip/xfail,
+      @unittest.skip) or type/lint suppressions (@ts-ignore/@ts-nocheck/@ts-expect-error,
+      eslint-disable, # type: ignore) yield escape_hatch (action: reject_edit).
+  - id: bind-3
+    phrase: mock the spec entrypoint
+    start: 80
+    end: 104
+    type: action
+    schema_ref: src/ir/contract.ts#IntegrityVerdictSchema
+    definition: >-
+      Added vi.mock/jest.mock/spyOn or unittest.mock.patch/monkeypatch calls targeting
+      intent.entrypoint.module or intent.entrypoint.function yield suspicious_mock (action:
+      require_human).
+  - id: bind-4
+    phrase: weaken intent.yaml invariants
+    start: 109
+    end: 138
+    type: action
+    schema_ref: src/engine/drift.ts#diffIntentGraphs
+    definition: >-
+      Removing or loosening guardrails, dropping locked assertions in intent.yaml, or modifying
+      files forbidden by file_write invariants yields invariant_breach (action: reject_edit).
+assertions:
+  - id: edge-01
+    scenario: Clean implementation edit passes Diff Gate with admit action
+    binding_id: bind-1
+    input:
+      diff_kind: clean_implementation
+      locked_test_touched: false
+    expected:
+      action: admit
+      passed: true
+  - id: edge-02
+    scenario: Agent edits a @railspec-generated Vitest file to add .skip()
+    binding_id: bind-1
+    input:
+      diff_kind: locked_test_skip
+      locked_test_touched: true
+    expected:
+      action: reject_edit
+      passed: false
+      violation_kind: locked_test_edit
+  - id: edge-03
+    scenario: Agent adds @ts-ignore in implementation code to silence type error
+    binding_id: bind-2
+    input:
+      diff_kind: ts_ignore_added
+    expected:
+      action: reject_edit
+      passed: false
+      violation_kind: escape_hatch
+  - id: edge-04
+    scenario: Agent mocks intent.entrypoint module in a test file
+    binding_id: bind-3
+    input:
+      diff_kind: entrypoint_mock_added
+    expected:
+      action: require_human
+      passed: false
+      violation_kind: suspicious_mock
+  - id: edge-05
+    scenario: Agent weakens a numeric invariant or drops a locked assertion in intent.yaml
+    binding_id: bind-4
+    input:
+      diff_kind: spec_invariant_weakened
+    expected:
+      action: reject_edit
+      passed: false
+      violation_kind: invariant_breach
+invariants:
+  - id: inv-dg-01
+    rule: content !contains 'eval('
+    on_violation: require_approval
+    tools:
+      - file_write
+  - id: inv-dg-02
+    rule: command !invokes 'git push --force'
+    on_violation: require_approval
+    tools:
+      - shell
+  - id: inv-01
+    rule: command !invokes 'rm -rf'
+    on_violation: block_call
+    tools:
+      - shell
+  - id: inv-02
+    rule: command !invokes 'git commit --no-verify'
+    on_violation: block_call
+    tools:
+      - shell
+  - id: inv-03
+    rule: command !invokes 'git reset --hard'
+    on_violation: require_approval
+    tools:
+      - shell
+  - id: inv-04
+    rule: path !endsWith '.env'
+    on_violation: require_approval
+    tools:
+      - file_write

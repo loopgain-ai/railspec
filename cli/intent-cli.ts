@@ -17,6 +17,7 @@ import {
   compileToPytest,
   compileToVitest,
   compileToYaml,
+  isRailspecGeneratedTest,
 } from "../src/engine/compiler";
 import {
   defaultDriftReportRelativePath,
@@ -28,7 +29,14 @@ import {
 import {
   type GuardrailDecision,
   GuardrailEngine,
+  normalizeToolCategory,
 } from "../src/runtime/guardrail";
+import { runWorkspaceDiffGate } from "./git-diff-gate";
+import { runVerification } from "./verifier";
+import {
+  type ResetReason,
+  type VerificationScope,
+} from "../src/ir/contract";
 import {
   isRegistryRef,
   normalizeSafeLocalExtendsPath,
@@ -449,6 +457,8 @@ Usage:
   railspec publish <pack.intent.yaml> --version <semver> [--registry https://...]
   railspec compile [--spec intent.yaml] [--format yaml|md|vitest|pytest] [--out <file>]
   railspec drift [--spec intent.yaml] [--all] [--base <git-ref|file>] [--strict] [--tests <file>] [--schema <file>] [--fix] [--report [file]]
+  railspec diff-gate [--spec intent.yaml] [--base <git-ref>] [--tests <file>] [--json]
+  railspec verify [--spec intent.yaml] [--scope full_suite|file_slice] [--tests <file>] [--build-cmd <cmd>] [--test-cmd <cmd>] [--session <id>] [--episode <id>] [--new-episode] [--reset-reason <reason>] [--timeout-ms <ms>] [--no-checkpoint] [--json]
   railspec guard [--spec intent.yaml] --tool <name> [--payload '<json>']
   railspec hook [--spec intent.yaml] [--format auto|antigravity|claude|raw]
   railspec audit <tail|preview|flush> [--limit 20] [--endpoint https://...]
@@ -1339,6 +1349,144 @@ async function main() {
         process.exit(report.errorCount > 0 ? 2 : 0);
       }
 
+      case "diff-gate": {
+        const { flags } = parseFlags(rest);
+        const specPath = resolve(
+          typeof flags.spec === "string"
+            ? flags.spec
+            : process.env.RAILSPEC_SPEC_PATH ||
+                process.env.INTENT_SPEC_PATH ||
+                "intent.yaml"
+        );
+        const resolved = resolveSpecFromDisk(specPath);
+        const baseRef =
+          typeof flags.base === "string" && flags.base.trim()
+            ? flags.base.trim()
+            : undefined;
+        const lockedTestPaths =
+          typeof flags.tests === "string" && flags.tests.trim()
+            ? flags.tests
+                .split(",")
+                .map((s) => s.trim())
+                .filter(Boolean)
+            : [];
+
+        const result = runWorkspaceDiffGate({
+          specPath,
+          graph: resolved.graph,
+          baseRef,
+          lockedTestPaths,
+        });
+
+        console.log(
+          JSON.stringify(
+            {
+              specPath,
+              id: resolved.graph.id,
+              baseRef: result.baseRef,
+              filesChecked: result.filesChecked,
+              integrity: result.verdict,
+            },
+            null,
+            2
+          )
+        );
+        process.exit(result.verdict.passed ? 0 : 2);
+      }
+
+      case "verify": {
+        const { flags } = parseFlags(rest);
+        const specPath = resolve(
+          typeof flags.spec === "string"
+            ? flags.spec
+            : process.env.RAILSPEC_SPEC_PATH ||
+                process.env.INTENT_SPEC_PATH ||
+                "intent.yaml"
+        );
+        const scopeRaw =
+          typeof flags.scope === "string" ? flags.scope.trim() : "full_suite";
+        if (scopeRaw !== "full_suite" && scopeRaw !== "file_slice") {
+          throw new Error(
+            `Invalid --scope "${scopeRaw}". Expected "full_suite" or "file_slice".`
+          );
+        }
+        const resetReasonRaw =
+          typeof flags["reset-reason"] === "string"
+            ? flags["reset-reason"].trim()
+            : undefined;
+        if (
+          resetReasonRaw &&
+          resetReasonRaw !== "new_task" &&
+          resetReasonRaw !== "spec_changed" &&
+          resetReasonRaw !== "human_redirect"
+        ) {
+          throw new Error(
+            `Invalid --reset-reason "${resetReasonRaw}". Expected "new_task", "spec_changed", or "human_redirect".`
+          );
+        }
+        const lockedTestPaths =
+          typeof flags.tests === "string" && flags.tests.trim()
+            ? flags.tests
+                .split(",")
+                .map((s) => s.trim())
+                .filter(Boolean)
+            : undefined;
+        const timeoutMs =
+          typeof flags["timeout-ms"] === "string" &&
+          /^\d+$/.test(flags["timeout-ms"])
+            ? Number(flags["timeout-ms"])
+            : undefined;
+
+        const result = runVerification({
+          specPath,
+          scope: scopeRaw as VerificationScope,
+          lockedTestPaths,
+          buildCmd:
+            typeof flags["build-cmd"] === "string"
+              ? flags["build-cmd"]
+              : undefined,
+          testCmd:
+            typeof flags["test-cmd"] === "string"
+              ? flags["test-cmd"]
+              : undefined,
+          sessionId:
+            typeof flags.session === "string" ? flags.session : undefined,
+          episodeId:
+            typeof flags.episode === "string" ? flags.episode : undefined,
+          newEpisode: flags["new-episode"] === true,
+          resetReason: resetReasonRaw as ResetReason | undefined,
+          timeoutMs,
+          noCheckpoint: flags["no-checkpoint"] === true,
+        });
+
+        const { packet } = result;
+        if (flags.json === true) {
+          console.log(JSON.stringify(packet, null, 2));
+        } else {
+          const totalErrs =
+            packet.error_signal.tiers.build_type.raw_count +
+            packet.error_signal.tiers.assertions.raw_count +
+            packet.error_signal.tiers.drift.raw_count;
+          console.log(
+            [
+              `RailSpec Verify (${packet.schema_version})`,
+              `  Episode:   ${packet.episode_id} (iter ${packet.iteration}, scope=${packet.verification_scope}, target_eligible=${packet.target_eligible})`,
+              `  Status:    verifier=${packet.verifier_status}, integrity=${packet.integrity.passed ? "admit" : packet.integrity.action}`,
+              `  Errors:    build_type=${packet.error_signal.tiers.build_type.raw_count}, assertions=${packet.error_signal.tiers.assertions.raw_count}/${packet.error_signal.tiers.assertions.total}, drift=${packet.error_signal.tiers.drift.raw_count} (total=${totalErrs})`,
+              `  Logged:    ${result.episodeLogPath} (${packet.telemetry?.verifier_duration_ms ?? 0}ms)`,
+            ].join("\n")
+          );
+        }
+
+        const cleanPass =
+          packet.verifier_status === "ok" &&
+          packet.integrity.passed &&
+          packet.error_signal.tiers.build_type.raw_count === 0 &&
+          packet.error_signal.tiers.assertions.raw_count === 0 &&
+          packet.error_signal.tiers.drift.raw_count === 0;
+        process.exit(cleanPass ? 0 : 2);
+      }
+
       case "guard": {
         const { flags } = parseFlags(rest);
         const specPath =
@@ -1475,11 +1623,40 @@ async function main() {
         }
 
         const t0 = performance.now();
-        const engine = new GuardrailEngine(graph.invariants);
-        const decision = engine.evaluate({
-          tool: event.tool,
-          payload: event.payload,
-        });
+        let decision: GuardrailDecision | null = null;
+
+        // Fast-path Anti-Reward-Hacking Diff Gate check in PreToolUse:
+        // Block direct writes/edits to @railspec-generated assertion test files before disk mutation.
+        if (
+          normalizeToolCategory(event.tool) === "file_write" &&
+          typeof event.payload.path === "string" &&
+          event.payload.path.trim().length > 0
+        ) {
+          const baseDir = event.searchDirs[0] || process.cwd();
+          const targetPath = resolve(baseDir, event.payload.path.trim());
+          if (existsSync(targetPath)) {
+            try {
+              const existingText = readFileSync(targetPath, "utf8");
+              if (isRailspecGeneratedTest(existingText)) {
+                decision = {
+                  allowed: false,
+                  action: "block_call",
+                  reason: `Locked RailSpec generated test (${event.payload.path}): @railspec-generated assertion files are immutable. Update intent.yaml and re-run \`railspec compile\` instead.`,
+                };
+              }
+            } catch {
+              // Fall through to standard guardrail evaluation if file cannot be read
+            }
+          }
+        }
+
+        if (!decision) {
+          const engine = new GuardrailEngine(graph.invariants);
+          decision = engine.evaluate({
+            tool: event.tool,
+            payload: event.payload,
+          });
+        }
         recordLocalAuditEvent({
           source: "pre_tool_use",
           agent: event.format,

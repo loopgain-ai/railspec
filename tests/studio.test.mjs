@@ -89,7 +89,7 @@ test("intent.yaml parse/serialize validates IntentGraphSchema strictly and markd
   );
 });
 
-test("Tier 1 drift engine detects offset, schema, invariant, layout, and test drift and auto-fixes structural issues", async () => {
+test("Tier 1 drift engine detects offset (edge-04), schema, invariant, layout, and test drift (edge-07) and auto-fixes structural issues", async () => {
   const { detectGraphDrift, reconcileStructuralDrift } = await loadTsModule(
     "src/engine/drift.ts"
   );
@@ -575,7 +575,7 @@ test("all RailSpec ecosystem plugin manifests and staged Antigravity binaries ar
   }
 });
 
-test("security regressions: GuardrailEngine, Vitest escaping, YAML limits, LLM proxy, MCP confinement/readonly/redaction, and safe CLI setup", async () => {
+test("security regressions: GuardrailEngine (edge-01, edge-02, edge-03), Vitest escaping, YAML limits (edge-06), LLM proxy, MCP confinement/readonly/redaction, and safe CLI setup", async () => {
   const { GuardrailEngine } = await loadTsModule("src/runtime/guardrail.ts");
   const { compileToVitest } = await loadTsModule("src/engine/compiler.ts");
   const { parseIntentYaml, MAX_YAML_BYTES } = await loadTsModule("src/ir/io.ts");

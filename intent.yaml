@@ -145,22 +145,30 @@ assertions:
       missing_tests: 4
 invariants:
   - id: inv-01
-    rule: command !contains 'rm -rf'
+    rule: command !invokes 'rm -rf'
     on_violation: block_call
+    tools:
+      - shell
   - id: inv-02
-    rule: command !contains 'git push --force'
+    rule: command !invokes 'git push --force'
     on_violation: require_approval
+    tools:
+      - shell
   - id: inv-03
     rule: path !endsWith '.env'
     on_violation: require_approval
     tools:
       - file_write
   - id: inv-04
-    rule: command !contains 'npm publish'
+    rule: command !invokes 'npm publish'
     on_violation: require_approval
+    tools:
+      - shell
   - id: inv-05
-    rule: command !contains 'git reset --hard'
+    rule: command !invokes 'git reset --hard'
     on_violation: require_approval
+    tools:
+      - shell
   - id: inv-06
     rule: content !contains 'eval('
     on_violation: require_approval
@@ -174,3 +182,25 @@ invariants:
   - id: inv-08
     rule: command !contains '| sh'
     on_violation: block_call
+    tools:
+      - shell
+  - id: inv-09
+    rule: command !invokes 'rm -rf'
+    on_violation: block_call
+    tools:
+      - shell
+  - id: inv-10
+    rule: command !invokes 'git push --force'
+    on_violation: block_call
+    tools:
+      - shell
+  - id: inv-11
+    rule: command !invokes 'git commit --no-verify'
+    on_violation: block_call
+    tools:
+      - shell
+  - id: inv-12
+    rule: command !invokes 'git reset --hard'
+    on_violation: require_approval
+    tools:
+      - shell

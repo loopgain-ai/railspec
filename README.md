@@ -86,10 +86,10 @@ invariants:
 
 RailSpec supports two complementary ways to organize `intent.yaml` files—you can use either on its own or combine both in the same repository:
 
-* **Repo-level `intent.yaml` (brand-new or existing projects):** Place an `intent.yaml` at the repository root to define ongoing safety guardrails (such as blocking destructive shell commands, table drops, or batch-size limits) and core domain bindings.
+* **Repo-level `intent.yaml` (brand-new or existing projects):** Place an `intent.yaml` at the repository root to define ongoing safety guardrails (such as blocking destructive shell commands, `.env` writes, or force pushes) and core domain bindings. `PreToolUse` hooks auto-load the root `intent.yaml` and enforce its `invariants[]` automatically on every agent tool call across the repo.
   * *Brand-new repos:* Seed `intent.yaml` before writing your first line of code so every agent session starts with clear boundaries and verifiable contracts.
   * *Existing repos:* Add `intent.yaml` retroactively to bind key domain concepts to your existing schemas/types, enforce `PreToolUse` guardrails on agent tool calls, and run drift checks in CI.
-* **Per-feature spec (`specs/<feature>.intent.yaml`):** When adding a new feature or workflow to an existing codebase, create a scoped spec before coding—bind ambiguous phrases to real workspace schemas (`file#symbol` or `table.column`), lock concrete edge cases into `assertions[]`, compile `.spec.md` and `.test.ts` / `test_*.py`, implement the feature, and run `railspec drift` / `intent_check_drift` to verify zero contract drift.
+* **Per-feature spec (`specs/<feature>.intent.yaml`):** When adding a new feature or workflow to an existing codebase, create a scoped spec before coding—bind ambiguous phrases to real workspace schemas (`file#symbol` or `table.column`), lock concrete edge cases into `assertions[]`, compile `.spec.md` and `.test.ts` / `test_*.py`, implement the feature, and verify zero drift. Keeping features in separate files keeps every spec compact and human-auditable, while compiled assertion tests and `railspec drift --all` (in tests/CI) continue protecting each feature even when you work on unrelated code. *(If a feature introduces a guardrail that should run globally on every `PreToolUse` call, place it in root `intent.yaml` or pull it in via `extends:`.)*
 
 ---
 
@@ -187,6 +187,23 @@ RailSpec works out of the box as a zero-install live demo in **Offline Demo Mode
 | `npm run preview` | Preview the production web build locally |
 | `npm run railspec -- --help` | Run the RailSpec CLI (`init`, `validate`, `compile`, `drift`, `guard`, `hook`, `mcp`, `setup`) |
 | `npm test` | Run end-to-end tests (YAML IR, drift detection, LLM proxy + Vercel/Cloudflare adapter, MCP server & proxy, `PreToolUse` hooks) |
+
+## FAQ
+
+* **How is RailSpec different from `AGENTS.md`, `CLAUDE.md`, or `.cursorrules`?**
+  Prompt instruction files are advisory—models can forget or ignore them as context grows. RailSpec's `intent.yaml` is a Zod-validated executable contract: it compiles locked edge cases into runnable Vitest or pytest suites, enforces deterministic `PreToolUse` guardrails outside the LLM, and verifies spec-to-code drift in CI.
+* **What is the difference between root `intent.yaml` and `specs/<feature>.intent.yaml`?**
+  Root `intent.yaml` holds repo-wide guardrails enforced automatically by `PreToolUse` hooks on every agent tool call. Per-feature specs (`specs/<feature>.intent.yaml`) keep each feature's intent, schema bindings, entrypoint, and edge-case assertions compact and human-auditable while continuing to protect that feature through compiled tests and `railspec drift --all` in tests/CI. (To promote a feature guardrail globally, add it to root `intent.yaml` or pull it in via `extends:`.)
+* **Do I have to run CLI commands manually, or does RailSpec check things automatically?**
+  `PreToolUse` hooks run automatically (<5ms) on every tool call to block or require approval for root `intent.yaml` violations and direct edits to `@railspec-generated` test files. Drift checks run via your agent's MCP workflow after code changes and in CI via `railspec drift --all`.
+* **How does RailSpec stop an AI agent from cheating by editing or skipping tests?**
+  Compiled Vitest and pytest suites carry a `@railspec-generated` provenance header with an assertion SHA-256 hash. `PreToolUse` blocks direct edits to those files, and `railspec diff-gate` inspects diffs to reject `.skip()`, `@ts-ignore`, `# type: ignore`, entrypoint mocking, and weakened `intent.yaml` invariants.
+* **What is contract drift and how does RailSpec catch it?**
+  Tier 1 drift checks deterministically catch stale binding offsets, renamed `file#symbol` code references, unparseable invariants, missing locked assertion IDs in test files, and weakened PR guardrails (`railspec drift --base main`), paired with a Tier 2 semantic review checklist.
+* **Can teams share baseline guardrails across multiple repositories?**
+  Yes—author reusable `kind: pack` specs and include them via `extends:`. RailSpec resolves inheritance deterministically, locks digests offline in `intent.lock.yaml`, and flags baseline overrides (`overrides[]` with mandatory reasons) in drift reports and PR reviews.
+
+---
 
 ## License & Trademarks
 
