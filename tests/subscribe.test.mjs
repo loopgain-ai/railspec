@@ -93,6 +93,9 @@ test("subscribe handler validates emails, traps honeypot, and creates Resend con
   assert.match(emailPayload.html, /railspec\.dev/);
   assert.doesNotMatch(emailPayload.html, /loopgain\.ai/i);
   assert.match(emailPayload.text, /railspec\.dev/);
+  assert.match(emailPayload.html, /LoopGain Technologies Inc\./);
+  assert.match(emailPayload.html, /551 Lakeshore Rd E, Suite 285, Mississauga, ON L5G 0A8/);
+  assert.match(emailPayload.text, /LoopGain Technologies Inc\., 551 Lakeshore Rd E/);
 });
 
 test("subscribe handler still succeeds if confirmation email delivery fails transiently", async () => {
