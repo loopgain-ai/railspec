@@ -1,5 +1,55 @@
 import yaml from "js-yaml";
 import { type IntentGraph, SAFE_ID_REGEX } from "../ir/schema";
+import { sha256Hex } from "../ir/sha256";
+
+export const RAILSPEC_GENERATED_MARKER = "@railspec-generated";
+
+export interface GeneratedTestHeader {
+  id: string;
+  assertionsSha256: string;
+  format: "vitest" | "pytest";
+}
+
+/**
+ * Computes a deterministic 64-char SHA-256 digest over the spec's locked assertions
+ * and entrypoint so the Anti-Reward-Hacking Diff Gate can verify that compiled test
+ * files match intent.yaml and have not been tampered with.
+ */
+export function computeAssertionsHash(graph: IntentGraph): string {
+  const payload = JSON.stringify({
+    id: graph.id,
+    entrypoint: graph.intent?.entrypoint ?? null,
+    assertions: graph.assertions.map((a) => ({
+      id: a.id,
+      scenario: a.scenario,
+      binding_id: a.binding_id ?? null,
+      input: a.input,
+      expected: a.expected,
+    })),
+  });
+  return sha256Hex(payload);
+}
+
+const GENERATED_HEADER_REGEX =
+  /^(?:\/\/|#)\s*@railspec-generated\s+id=([^\s]+)\s+format=(vitest|pytest)\s+assertions_sha256=([a-f0-9]{64})\b/;
+
+export function parseGeneratedTestHeader(
+  content: string
+): GeneratedTestHeader | null {
+  const firstLine = content.split(/\r?\n/, 1)[0]?.trim() ?? "";
+  const match = firstLine.match(GENERATED_HEADER_REGEX);
+  if (!match) return null;
+  return {
+    id: match[1],
+    format: match[2] as "vitest" | "pytest",
+    assertionsSha256: match[3],
+  };
+}
+
+export function isRailspecGeneratedTest(content: string): boolean {
+  const firstLine = content.split(/\r?\n/, 1)[0] ?? "";
+  return firstLine.includes(RAILSPEC_GENERATED_MARKER);
+}
 
 export function compileToYaml(graph: IntentGraph): string {
   return yaml.dump(graph, { lineWidth: 100, noRefs: true });
@@ -87,7 +137,10 @@ export function compileToVitest(graph: IntentGraph): string {
     )
     .join("\n\n");
 
-  return `import { describe, it, expect } from "vitest";
+  const header = `// ${RAILSPEC_GENERATED_MARKER} id=${graph.id} format=vitest assertions_sha256=${computeAssertionsHash(graph)} — DO NOT EDIT (managed by RailSpec)`;
+
+  return `${header}
+import { describe, it, expect } from "vitest";
 import { ${fnName} } from ${JSON.stringify(importModule)};
 
 describe(${JSON.stringify(graph.id)}, () => {
@@ -132,7 +185,10 @@ export function compileToPytest(graph: IntentGraph): string {
     })
     .join("\n\n\n");
 
-  return `"""Compiled RailSpec assertions for ${graph.id}."""
+  const header = `# ${RAILSPEC_GENERATED_MARKER} id=${graph.id} format=pytest assertions_sha256=${computeAssertionsHash(graph)} — DO NOT EDIT (managed by RailSpec)`;
+
+  return `${header}
+"""Compiled RailSpec assertions for ${graph.id}."""
 
 import json
 
