@@ -25,7 +25,7 @@ const NPM_URL = "https://www.npmjs.com/package/railspec";
 // Keep the address working for at least 60 days after each email to the list.
 const SENDER_MAILING_ADDRESS =
   "551 Lakeshore Rd E, Suite 285, Mississauga, ON L5G 0A8, Canada";
-const SENDER_CONTACT_EMAIL = "dave@railspec.dev";
+const SENDER_CONTACT_EMAIL = "hello@railspec.dev";
 
 interface LandingPageProps {
   onOpenStudio: (phase?: StudioPhase) => void;

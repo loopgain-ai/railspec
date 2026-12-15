@@ -5,7 +5,7 @@ export const DEFAULT_FROM_EMAIL = "RailSpec <updates@railspec.dev>";
 export const SENDER_NAME = "LoopGain Technologies Inc.";
 export const SENDER_MAILING_ADDRESS =
   "551 Lakeshore Rd E, Suite 285, Mississauga, ON L5G 0A8, Canada";
-export const SENDER_CONTACT_EMAIL = "dave@railspec.dev";
+export const SENDER_CONTACT_EMAIL = "hello@railspec.dev";
 const SENDER_LINE = `${SENDER_NAME}, ${SENDER_MAILING_ADDRESS} · ${SENDER_CONTACT_EMAIL}`;
 
 export interface EmailContent {
