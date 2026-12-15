@@ -166,6 +166,8 @@ export default function App({
   const [finalAudit, setFinalAudit] = useState<FinalAuditResult | null>(null);
   const [showNewFeatureBar, setShowNewFeatureBar] = useState(false);
   const [newFeatureBrief, setNewFeatureBrief] = useState("");
+  const [entrypointBannerDismissed, setEntrypointBannerDismissed] =
+    useState(false);
   const [bindings, setBindings] = useState<Binding[]>(initial.graph.bindings);
   const [assertions, setAssertions] = useState<IntentGraph["assertions"]>(
     initial.graph.assertions
@@ -310,6 +312,12 @@ export default function App({
   }, []);
 
   const mcp = useMcpAppBridge(handleMcpHydrate);
+
+  useEffect(() => {
+    if (mcp.openedViaEntrypoint) {
+      setEntrypointBannerDismissed(false);
+    }
+  }, [mcp.openedViaEntrypoint]);
 
   const graph: IntentGraph = useMemo(
     () => ({
@@ -978,6 +986,56 @@ export default function App({
             )}
           </div>
         </header>
+
+        {isRealProjectMode &&
+          mcp.canSendMessage &&
+          mcp.openedViaEntrypoint &&
+          !entrypointBannerDismissed &&
+          (mcp.workspaceRoot || mcp.specPath) && (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-sky-500/35 bg-sky-950/25 px-3.5 py-2 text-xs text-sky-100">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="text-sky-300 font-medium">
+                  Opened from <code className="font-mono">+</code> on{" "}
+                  <code className="font-mono text-sky-200">
+                    {formatWorkspaceLabel(mcp.workspaceRoot)}
+                  </code>
+                </span>
+                <span className="text-zinc-400">
+                  — wrong worktree for this chat?
+                </span>
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  onClick={async () => {
+                    setEntrypointBannerDismissed(true);
+                    const ok = await mcp.syncCurrentRepo();
+                    if (ok) {
+                      setNotice({
+                        kind: "info",
+                        text: "Asked current chat to load and lock this worktree's intent.yaml.",
+                      });
+                    }
+                  }}
+                  className="px-2.5 py-1 rounded-md bg-sky-600 hover:bg-sky-500 text-white font-medium transition"
+                >
+                  Sync to this chat
+                </button>
+                {mcp.recentWorkspaces.length > 1 && (
+                  <span className="text-[11px] text-zinc-400">
+                    or pick from the dropdown
+                  </span>
+                )}
+                <button
+                  onClick={() => setEntrypointBannerDismissed(true)}
+                  aria-label="Dismiss worktree notice"
+                  title="Dismiss"
+                  className="px-1.5 py-0.5 rounded text-zinc-400 hover:text-zinc-100 hover:bg-zinc-800/80 transition"
+                >
+                  ×
+                </button>
+              </div>
+            </div>
+          )}
 
         {showNewFeatureBar && canDelegateToHost && (
           <form
