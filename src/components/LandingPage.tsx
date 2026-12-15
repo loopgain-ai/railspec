@@ -21,6 +21,11 @@ import phase4Screenshot from "../../docs/screenshots/phase4-spatial-canvas.png";
 
 const GITHUB_URL = "https://github.com/loopgain-ai/railspec";
 const NPM_URL = "https://www.npmjs.com/package/railspec";
+// CASL: a request for consent must name who is asking and how to reach them.
+// Keep the address working for at least 60 days after each email to the list.
+const SENDER_MAILING_ADDRESS =
+  "551 Lakeshore Rd E, Suite 285, Mississauga, ON L5G 0A8, Canada";
+const SENDER_CONTACT_EMAIL = "dave@railspec.dev";
 
 interface LandingPageProps {
   onOpenStudio: (phase?: StudioPhase) => void;
@@ -707,6 +712,12 @@ export function LandingPage({ onOpenStudio }: LandingPageProps) {
             >
               <GitHubIcon className="w-3.5 h-3.5" />
               <span>GitHub</span>
+            </a>
+            <a
+              href="#updates"
+              className="inline-flex min-h-9 items-center gap-1.5 whitespace-nowrap rounded-lg border border-zinc-800 bg-zinc-900/70 px-3 py-1.5 text-xs font-medium text-zinc-300 hover:border-zinc-700 hover:text-white transition"
+            >
+              <span>Get updates</span>
             </a>
             <button
               type="button"
@@ -1969,9 +1980,16 @@ function EmailSignupForm() {
       )}
 
       <p className="mt-3 text-xs leading-relaxed text-zinc-500">
-        By subscribing, you consent to receive RailSpec release notes and
-        product updates by email. No spam, no third-party tracking, unsubscribe
-        anytime.
+        By subscribing, you agree to get RailSpec release notes and product
+        updates by email from LoopGain Technologies Inc.,{" "}
+        {SENDER_MAILING_ADDRESS},{" "}
+        <a
+          href={`mailto:${SENDER_CONTACT_EMAIL}`}
+          className="underline hover:text-zinc-300"
+        >
+          {SENDER_CONTACT_EMAIL}
+        </a>
+        . You can unsubscribe at any time. No spam, no third-party tracking.
       </p>
     </div>
   );
