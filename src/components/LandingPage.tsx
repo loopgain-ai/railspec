@@ -285,9 +285,9 @@ npx railspec setup codex`,
   },
   {
     id: "cursor",
-    label: "Cursor",
+    label: "Grok Build/Cursor",
     subtitle: "Installs .cursor/mcp.json and .cursor/rules/railspec.mdc into your repository.",
-    commands: `# One-line Cursor MCP + rules setup
+    commands: `# One-line Grok Build/Cursor MCP + rules setup
 npx railspec setup cursor --install /path/to/your/repo`,
   },
   {
@@ -1088,7 +1088,7 @@ export function LandingPage({ onOpenStudio }: LandingPageProps) {
                   detail: "Portable Skill + AGENTS.md + MCP",
                 },
                 {
-                  name: "Cursor",
+                  name: "Grok Build/Cursor",
                   detail: ".cursor/mcp.json + railspec.mdc",
                 },
                 {
@@ -1685,7 +1685,7 @@ export function LandingPage({ onOpenStudio }: LandingPageProps) {
                 },
                 {
                   q: "Does RailSpec require an external LLM API key inside AI coding agents?",
-                  a: "No. When installed in Antigravity, Claude Code, Claude Desktop, OpenAI Codex, or Cursor, your host coding agent supplies the reasoning directly via RailSpec's MCP tools. The standalone web Studio also boots immediately in Offline Demo Mode with no API key required.",
+                  a: "No. When installed in Antigravity, Claude Code, Claude Desktop, OpenAI Codex, or Grok Build/Cursor, your host coding agent supplies the reasoning directly via RailSpec's MCP tools. The standalone web Studio also boots immediately in Offline Demo Mode with no API key required.",
                 },
                 {
                   q: "How do RailSpec's deterministic MCP guardrails work?",

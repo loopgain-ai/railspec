@@ -139,6 +139,8 @@ export function CounterexamplePanel({
   const standaloneLockedAssertions = assertions.filter(
     (a) => !caseIds.has(a.id) && !caseScenarios.has(normalizeScenario(a.scenario))
   );
+  const openCount = orderedCases.filter((c) => !findLockedAssertion(c)).length;
+  const totalTrackedCount = assertions.length + openCount;
   const openRecommendedCount = orderedCases.filter(
     (c) => !findLockedAssertion(c) && c.options.some((o) => o.recommended)
   ).length;
@@ -153,7 +155,7 @@ export function CounterexamplePanel({
           </span>
           {mode && cases.length > 0 ? (
             <p className="text-xs text-zinc-500 mt-0.5">
-              {assertions.length}/{cases.length} edge cases locked into
+              {assertions.length}/{totalTrackedCount} edge cases locked into
               assertions[] (
               {mode === "agent"
                 ? "Host Agent"

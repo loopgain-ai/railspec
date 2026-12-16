@@ -138,9 +138,12 @@ export function compileToVitest(graph: IntentGraph): string {
     .join("\n\n");
 
   const header = `// ${RAILSPEC_GENERATED_MARKER} id=${graph.id} format=vitest assertions_sha256=${computeAssertionsHash(graph)} — DO NOT EDIT (managed by RailSpec)`;
+  const entrypointHeader = graph.intent?.entrypoint
+    ? ""
+    : `// TODO: Export \`${fnName}\` from "${importModule}" (or set \`intent.entrypoint: { module, function }\` in intent.yaml)\n// and adapt the assertion input shapes below to match your implementation.\n`;
 
   return `${header}
-import { describe, it, expect } from "vitest";
+${entrypointHeader}import { describe, it, expect } from "vitest";
 import { ${fnName} } from ${JSON.stringify(importModule)};
 
 describe(${JSON.stringify(graph.id)}, () => {
@@ -186,11 +189,14 @@ export function compileToPytest(graph: IntentGraph): string {
     .join("\n\n\n");
 
   const header = `# ${RAILSPEC_GENERATED_MARKER} id=${graph.id} format=pytest assertions_sha256=${computeAssertionsHash(graph)} — DO NOT EDIT (managed by RailSpec)`;
+  const pyEntrypointHeader = graph.intent?.entrypoint
+    ? ""
+    : `# TODO: Define \`${pyFn}\` in "${pyModule}" (or set \`intent.entrypoint: { module, function }\` in intent.yaml)\n# and adapt the assertion input shapes below to match your implementation.\n`;
 
   return `${header}
 """Compiled RailSpec assertions for ${graph.id}."""
 
-import json
+${pyEntrypointHeader}import json
 
 from ${pyModule} import ${pyFn}
 

@@ -35,15 +35,18 @@ harden an agent workflow with guardrails, or works with an `intent.yaml` file.
    optional brief `rationale` so it appears at the top with `(Recommended)`).
    Self-check the entire `intent.raw` text before presenting so no ambiguous
    wording is left unbound.
-4. **In MCP App hosts (Antigravity):** Immediately call
-   `intent_open_studio(phase: "p1", specPath: ..., issues: [...])` to open the
-   side pane with the ambiguous phrases highlighted and clickable suggestion
-   cards ready—do **not** use chat Q&A popups when Studio is available. Guide
-   the user through clicking/binding in the side pane (edits auto-save to
-   `intent.yaml`), or apply bindings via `intent_apply_binding` if they reply
+4. **In MCP App hosts (Antigravity, Claude Desktop, Codex Desktop, Grok Build/Cursor, VS Code):**
+   Immediately call
+   `intent_open_studio(phase: "p1", specPath: ..., issues: [...])` to open
+   RailSpec Studio with the ambiguous phrases highlighted and clickable
+   suggestion cards ready—do **not** use chat Q&A popups when Studio is
+   available. Guide the user through clicking/binding in Studio (edits auto-save
+   to `intent.yaml`), or apply bindings via `intent_apply_binding` if they reply
    in chat.
-   **In terminal-only hosts (Claude Code / Codex):** Confirm each binding in
-   chat and lock it with `intent_apply_binding`.
+   **In terminal-only hosts (Claude Code CLI / Codex):** You can still push
+   visual cards via `intent_open_studio` (users running `railspec studio` get a
+   live-synced side-by-side browser/Simple Browser Studio), or confirm each
+   binding in chat and lock it with `intent_apply_binding`.
 
 ### Phase 2 — Counterexample Loops (Lock Edge Cases & Tests)
 1. From the bound intent, existing `assertions[]`, and workspace schemas/code,
@@ -59,11 +62,14 @@ harden an agent workflow with guardrails, or works with an `intent.yaml` file.
    `options` (marking the best option with `recommended: true` and a short
    `rationale`), and self-check for uncovered bindings or failure modes before
    presenting them.
-2. **In MCP App hosts (Antigravity):** Push them directly into the side pane
-   via `intent_open_studio(phase: "p2", counterexamples: [...])` so the user
+2. **In MCP App hosts (Antigravity, Claude Desktop, Codex Desktop, Grok Build/Cursor, VS Code):**
+   Push them directly into Studio via
+   `intent_open_studio(phase: "p2", counterexamples: [...])` so the user
    clicks each outcome visually (auto-saving into `assertions[]`).
-   **In terminal-only hosts:** Present them as numbered choices in chat and
-   lock every decision via `intent_lock_assertion`.
+   **In terminal-only hosts (Claude Code CLI / Codex):** Push via
+   `intent_open_studio` for live `railspec studio` companion sync, or present
+   them as numbered choices in chat and lock every decision via
+   `intent_lock_assertion`.
 3. Compile runnable tests with `intent_compile(format: "vitest", outPath: ...)`
    for JS/TS repos or `intent_compile(format: "pytest", outPath: ...)` for
    Python repos (or `railspec compile --format vitest|pytest`) before
@@ -76,8 +82,8 @@ harden an agent workflow with guardrails, or works with an `intent.yaml` file.
    caps, environment-gated (`when:`) rules, and approval gates. Skip rules
    already covered by active `invariants[]` and self-check that no
    side-effecting tool or spec boundary is left unguarded.
-2. **In MCP App hosts (Antigravity):** Push tailored guardrail suggestions
-   directly into the side pane via
+2. **In MCP App hosts (Antigravity, Claude Desktop, Codex Desktop, Grok Build/Cursor, VS Code):**
+   Push tailored guardrail suggestions directly into Studio via
    `intent_open_studio(phase: "p3", suggestedInvariants: [...])` (with plain-English
    `label`, `rule`, `on_violation`, optional canonical `tools` scope like
    `["file_write"]` or `["shell"]`—normalized across Antigravity, Claude Code,
@@ -99,10 +105,12 @@ harden an agent workflow with guardrails, or works with an `intent.yaml` file.
    transparent MCP upstream proxy).
 
 ### Phase 4 — Visual Inspection & Editing (Spatial Canvas / Studio)
-- In MCP App hosts (such as Antigravity), call `intent_open_studio` to open the
-  live interactive **RailSpec Studio** directly in the side pane or sidebar.
-- In terminal-only hosts (Claude Code / Codex), edit `intent.yaml` via the MCP
-  tools or run `railspec compile --format md` / `railspec validate` in the shell.
+- In MCP App hosts (Antigravity, Claude Desktop, Codex Desktop, Grok Build/Cursor, VS Code), call
+  `intent_open_studio` to open the live interactive **RailSpec Studio** directly
+  in the side pane or inline chat (with **Expand** for fullscreen).
+- In terminal-only hosts (Claude Code CLI / Codex), run `railspec studio` to
+  open the live-synced **RailSpec Studio** side-by-side in your browser or IDE
+  Simple Browser, or edit `intent.yaml` via the MCP tools.
 
 ### Phase 5 — Final Verification & Drift Gate
 Before declaring a task complete (or when auditing an existing repo):
@@ -116,7 +124,8 @@ Before declaring a task complete (or when auditing an existing repo):
 3. Confirm `intent.yaml` validation, drift checks, and locked assertions are
    enforced by automated tests—and run the project's test suite to verify
    everything passes.
-4. **In MCP App hosts (Antigravity):** Push the structured verification result
+4. **In MCP App hosts (Antigravity, Claude Desktop, Codex Desktop, Grok Build/Cursor, VS Code) or
+   when `railspec studio` is running:** Push the structured verification result
    into Phase 5 via `intent_open_studio(phase: "p5", finalAudit: { status, timestamp, summary, testsPassed, testsFailed, reportPath, gates: [...] })`
    so the completed audit and test count are clearly displayed in Studio.
 5. Whenever saving a Markdown drift report to disk, write it under the

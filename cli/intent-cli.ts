@@ -9,7 +9,8 @@ import {
 import { dirname, join, resolve, sep } from "node:path";
 import { homedir } from "node:os";
 import { fileURLToPath } from "node:url";
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
+import { startLocalStudioServer } from "./studio-server";
 import { type IntentGraph } from "../src/ir/schema";
 import { parseIntentYaml } from "../src/ir/yaml";
 import {
@@ -568,7 +569,8 @@ Usage:
   railspec audit <tail|preview|flush> [--limit 20] [--endpoint https://...]
   railspec waiver <list|revoke <waiver-id>>
   railspec mcp [--spec intent.yaml] [--root <dir>] [--enforce-only] [-- <upstream-mcp-cmd> ...]
-  railspec setup <antigravity|claude|claude-desktop|codex|cursor> [--install <dir>] [--force]
+  railspec studio [--spec intent.yaml] [--port <port>] [--no-open]
+  railspec setup <antigravity|claude|claude-desktop|codex|cursor|grok> [--install <dir>] [--published] [--force]
 `);
 }
 
@@ -612,15 +614,39 @@ function defaultClaudeDesktopConfigPath(): string {
   return join(homedir(), ".config", "Claude", "claude_desktop_config.json");
 }
 
+function resolveNpxBinary(nodeBin: string): string {
+  const candidate = join(
+    dirname(nodeBin),
+    process.platform === "win32" ? "npx.cmd" : "npx"
+  );
+  return existsSync(candidate) ? candidate : "npx";
+}
+
+function isPublishedPackageInstall(pkgRoot: string): boolean {
+  const normalized = pkgRoot.split(sep).join("/");
+  return (
+    normalized.includes("/_npx/") ||
+    normalized.includes("/node_modules/")
+  );
+}
+
 function runSetup(
   ecosystem: string,
   installTarget?: string | boolean,
-  force = false
+  force = false,
+  forcePublished = false
 ) {
   const pkgRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
   const mcpBin = join(pkgRoot, "dist-mcp", "guardrail-server.mjs");
   const cliBin = join(pkgRoot, "dist-mcp", "intent-cli.mjs");
   const nodeBin = process.execPath;
+  const usePublishedNpm = forcePublished || isPublishedPackageInstall(pkgRoot);
+  const npxBin = resolveNpxBinary(nodeBin);
+  const mcpCommand = usePublishedNpm ? npxBin : nodeBin;
+  const mcpArgs = usePublishedNpm ? ["-y", "railspec-mcp"] : [mcpBin];
+  const claudeHookCommand = usePublishedNpm
+    ? `"${npxBin}" -y railspec hook --format claude`
+    : `"${nodeBin}" "${cliBin}" hook --format claude`;
   const installDir = typeof installTarget === "string" ? installTarget : undefined;
 
   switch (ecosystem) {
@@ -657,7 +683,9 @@ function runSetup(
             : {};
         const existingPreToolUse = Array.isArray(existingHooks.PreToolUse)
           ? existingHooks.PreToolUse.filter(
-              (entry) => !JSON.stringify(entry).includes("intent-cli.mjs")
+              (entry) =>
+                !JSON.stringify(entry).includes("intent-cli.mjs") &&
+                !JSON.stringify(entry).includes("railspec hook")
             )
           : [];
         const railspecHookEntry = {
@@ -665,7 +693,7 @@ function runSetup(
           hooks: [
             {
               type: "command",
-              command: `"${nodeBin}" "${cliBin}" hook --format claude`,
+              command: claudeHookCommand,
               timeout: 10,
             },
           ],
@@ -697,8 +725,8 @@ function runSetup(
           mcpServers: {
             ...existingMcpServers,
             railspec: {
-              command: nodeBin,
-              args: [mcpBin],
+              command: mcpCommand,
+              args: mcpArgs,
             },
           },
         };
@@ -758,8 +786,8 @@ function runSetup(
           mcpServers: {
             ...existingServers,
             railspec: {
-              command: nodeBin,
-              args: [mcpBin],
+              command: mcpCommand,
+              args: mcpArgs,
             },
           },
         };
@@ -777,24 +805,76 @@ function runSetup(
     }
 
     case "codex": {
-      console.log(`RailSpec OpenAI Codex Setup:
-  1. Add to ~/.codex/config.toml (see integrations/codex/config.toml):
+      const tomlBlock = `[mcp_servers.railspec]\ncommand = ${JSON.stringify(mcpCommand)}\nargs = [${mcpArgs.map((a) => JSON.stringify(a)).join(", ")}]\n`;
+      if (installDir) {
+        const dest = resolve(installDir);
+        const codexDir = join(dest, ".codex");
+        const configPath = join(codexDir, "config.toml");
+        mkdirSync(codexDir, { recursive: true });
+        let nextToml = tomlBlock;
+        if (existsSync(configPath)) {
+          const existing = readFileSync(configPath, "utf8");
+          if (/\[mcp_servers\.railspec\]/.test(existing)) {
+            nextToml = existing.replace(
+              /\[mcp_servers\.railspec\][\s\S]*?(?=\n\[|$)/,
+              tomlBlock.trimEnd()
+            );
+          } else {
+            nextToml = `${existing.trimEnd()}\n\n${tomlBlock}`;
+          }
+        }
+        writeFileSync(configPath, nextToml, "utf8");
+        const skillsDest = join(dest, ".agents", "skills", "railspec");
+        const skillsSrc = join(pkgRoot, ".agents", "skills", "railspec");
+        if (resolve(skillsSrc) !== resolve(skillsDest) && existsSync(skillsSrc)) {
+          cpSync(skillsSrc, skillsDest, { recursive: true });
+        }
+        console.log(
+          `Installed RailSpec for Codex (MCP config in ${configPath}, skill in ${skillsDest})`
+        );
+      } else {
+        console.log(`RailSpec OpenAI Codex Setup:
+  1. Quick repo install (writes .codex/config.toml + .agents/skills/railspec):
+     npx railspec setup codex --install /path/to/your/repo
+
+  2. Or add to ~/.codex/config.toml (see integrations/codex/config.toml):
 
      [mcp_servers.railspec]
-     command = "node"
-     args = ["${mcpBin}"]
+     command = ${JSON.stringify(mcpCommand)}
+     args = [${mcpArgs.map((a) => JSON.stringify(a)).join(", ")}]
 
-  2. Copy .agents/skills/railspec/SKILL.md and AGENTS.md into your repo (Codex discovers both automatically).
-  3. Run guardrails or drift checks in shell/CI:
-     node ${cliBin} guard --spec ./intent.yaml --tool <name> --payload '<json>'
-     node ${cliBin} drift --spec ./intent.yaml
+  3. Open live-synced RailSpec Studio side-by-side with Codex:
+     npx railspec studio --spec ./intent.yaml
 `);
+      }
       break;
     }
 
-    case "cursor": {
+    case "cursor":
+    case "grok":
+    case "grok-build": {
+      const tomlBlock = `[mcp_servers.railspec]\ncommand = ${JSON.stringify(mcpCommand)}\nargs = [${mcpArgs.map((a) => JSON.stringify(a)).join(", ")}]\n`;
       if (installDir) {
         const dest = resolve(installDir);
+        // 1. Write native Grok Build TUI config (.grok/config.toml)
+        const grokDir = join(dest, ".grok");
+        const grokConfigPath = join(grokDir, "config.toml");
+        mkdirSync(grokDir, { recursive: true });
+        let nextGrokToml = tomlBlock;
+        if (existsSync(grokConfigPath)) {
+          const existingToml = readFileSync(grokConfigPath, "utf8");
+          if (/\[mcp_servers\.railspec\]/.test(existingToml)) {
+            nextGrokToml = existingToml.replace(
+              /\[mcp_servers\.railspec\][\s\S]*?(?=\n\[|$)/,
+              tomlBlock.trimEnd()
+            );
+          } else {
+            nextGrokToml = `${existingToml.trimEnd()}\n\n${tomlBlock}`;
+          }
+        }
+        writeFileSync(grokConfigPath, nextGrokToml, "utf8");
+
+        // 2. Write Grok Build / Cursor desktop IDE config (.cursor/mcp.json + rules)
         const mcpJsonPath = join(dest, ".cursor", "mcp.json");
         mkdirSync(join(dest, ".cursor", "rules"), { recursive: true });
         const existing = readExistingJsonObject(mcpJsonPath, force);
@@ -809,8 +889,8 @@ function runSetup(
           mcpServers: {
             ...existingServers,
             railspec: {
-              command: "node",
-              args: [mcpBin],
+              command: mcpCommand,
+              args: mcpArgs,
             },
           },
         };
@@ -823,11 +903,27 @@ function runSetup(
           join(pkgRoot, "integrations", "cursor", "rules", "railspec.mdc"),
           join(dest, ".cursor", "rules", "railspec.mdc")
         );
-        console.log(`Installed RailSpec Cursor MCP config and rule into ${dest}/.cursor`);
+        const skillsDest = join(dest, ".agents", "skills", "railspec");
+        const skillsSrc = join(pkgRoot, ".agents", "skills", "railspec");
+        if (resolve(skillsSrc) !== resolve(skillsDest) && existsSync(skillsSrc)) {
+          cpSync(skillsSrc, skillsDest, { recursive: true });
+        }
+        console.log(
+          `Installed RailSpec for Grok Build/Cursor (TUI config in ${grokConfigPath}, IDE config + rule in ${dest}/.cursor)`
+        );
       } else {
-        console.log(`RailSpec Cursor Setup:
-  Quick install command (writes absolute local paths into .cursor/mcp.json + .cursor/rules/railspec.mdc):
-    npm run railspec -- setup cursor --install /path/to/your/repo
+        console.log(`RailSpec Grok Build/Cursor Setup:
+  1. Quick repo install (writes native .grok/config.toml for Grok Build TUI + .cursor/mcp.json & rules for desktop IDE):
+     npx railspec setup grok --install /path/to/your/repo
+
+  2. Or add directly to ~/.grok/config.toml:
+
+     [mcp_servers.railspec]
+     command = ${JSON.stringify(mcpCommand)}
+     args = [${mcpArgs.map((a) => JSON.stringify(a)).join(", ")}]
+
+  3. Verify in Grok Build TUI:
+     grok mcp list
 `);
       }
       break;
@@ -835,7 +931,7 @@ function runSetup(
 
     default:
       throw new Error(
-        `Unknown ecosystem "${ecosystem}". Expected: antigravity, claude, codex, or cursor.`
+        `Unknown ecosystem "${ecosystem}". Expected: antigravity, claude, claude-desktop, codex, cursor, or grok.`
       );
   }
 }
@@ -1888,15 +1984,69 @@ async function main() {
         process.exit(result.status ?? 0);
       }
 
+      case "studio": {
+        const { flags } = parseFlags(rest);
+        const requestedPort =
+          typeof flags.port === "string" && /^\d+$/.test(flags.port)
+            ? Number.parseInt(flags.port, 10)
+            : 0;
+        const specPath =
+          typeof flags.spec === "string" ? flags.spec : undefined;
+        const handle = await startLocalStudioServer({
+          workspaceRoot: process.cwd(),
+          specPath,
+          port: requestedPort,
+        });
+        console.log(`RailSpec Studio running at ${handle.url}`);
+        console.log(
+          `Live-synced with ${process.cwd()} (edits auto-save to intent.yaml; MCP pushes from Claude Code / Codex / Cursor sync automatically).`
+        );
+        console.log("Press Ctrl+C to stop.");
+        if (!flags["no-open"]) {
+          const openCmd =
+            process.platform === "darwin"
+              ? "open"
+              : process.platform === "win32"
+                ? "cmd"
+                : "xdg-open";
+          const openArgs =
+            process.platform === "win32"
+              ? ["/c", "start", "", handle.url]
+              : [handle.url];
+          try {
+            const child = spawn(openCmd, openArgs, {
+              detached: true,
+              stdio: "ignore",
+            });
+            child.unref();
+          } catch {
+            // Headless environment — URL already printed above
+          }
+        }
+        await new Promise<void>((resolveWait) => {
+          const shutdown = () => {
+            void handle.close().finally(() => resolveWait());
+          };
+          process.once("SIGINT", shutdown);
+          process.once("SIGTERM", shutdown);
+        });
+        break;
+      }
+
       case "setup": {
         const { flags, positional } = parseFlags(rest);
         const ecosystem = positional[0];
         if (!ecosystem) {
           throw new Error(
-            "Specify an ecosystem: antigravity, claude, claude-desktop, codex, or cursor."
+            "Specify an ecosystem: antigravity, claude, claude-desktop, codex, cursor, or grok."
           );
         }
-        runSetup(ecosystem, flags.install, flags.force === true);
+        runSetup(
+          ecosystem,
+          flags.install,
+          flags.force === true,
+          flags.published === true
+        );
         break;
       }
 

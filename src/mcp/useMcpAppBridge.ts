@@ -43,9 +43,25 @@ export interface McpToolHydration {
   recentWorkspaces?: RecentWorkspaceEntry[];
 }
 
+export type StudioDisplayMode = "inline" | "fullscreen" | "pip";
+
+interface LocalStudioBootstrap {
+  token: string;
+}
+
+declare global {
+  interface Window {
+    __RAILSPEC_LOCAL_STUDIO__?: LocalStudioBootstrap;
+  }
+}
+
 export interface McpAppBridge {
   isEmbedded: boolean;
   isConnected: boolean;
+  connectionMode: "mcp-app" | "local-studio" | null;
+  displayMode: StudioDisplayMode | null;
+  canToggleFullscreen: boolean;
+  toggleFullscreen: () => Promise<boolean>;
   initialized: boolean;
   isLocked: boolean;
   openedViaEntrypoint: boolean;
@@ -100,6 +116,15 @@ function detectEmbeddedHost(): boolean {
   } catch {
     return true;
   }
+}
+
+function getLocalStudioBootstrap(): LocalStudioBootstrap | null {
+  if (typeof window === "undefined") return null;
+  const boot = window.__RAILSPEC_LOCAL_STUDIO__;
+  if (boot && typeof boot.token === "string" && boot.token.trim()) {
+    return boot;
+  }
+  return null;
 }
 
 function parseStudioPayload(
@@ -274,6 +299,7 @@ export function useMcpAppBridge(
   onHydrate: (payload: McpToolHydration) => void
 ): McpAppBridge {
   const isEmbedded = detectEmbeddedHost();
+  const localStudio = !isEmbedded ? getLocalStudioBootstrap() : null;
   const appRef = useRef<App | null>(null);
   const onHydrateRef = useRef(onHydrate);
   const lastSigRef = useRef<string | null>(null);
@@ -286,7 +312,14 @@ export function useMcpAppBridge(
   const savingRef = useRef(false);
   onHydrateRef.current = onHydrate;
 
-  const [isConnected, setIsConnected] = useState(false);
+  const [isConnected, setIsConnected] = useState(Boolean(localStudio));
+  const [connectionMode, setConnectionMode] = useState<
+    "mcp-app" | "local-studio" | null
+  >(localStudio ? "local-studio" : null);
+  const [displayMode, setDisplayMode] = useState<StudioDisplayMode | null>(null);
+  const [availableDisplayModes, setAvailableDisplayModes] = useState<string[]>(
+    []
+  );
   const [initialized, setInitialized] = useState(true);
   const [isLocked, setIsLocked] = useState(false);
   const [openedViaEntrypoint, setOpenedViaEntrypoint] = useState(false);
@@ -298,7 +331,9 @@ export function useMcpAppBridge(
   const [recentWorkspaces, setRecentWorkspaces] = useState<
     RecentWorkspaceEntry[]
   >([]);
-  const [canCallServerTools, setCanCallServerTools] = useState(false);
+  const [canCallServerTools, setCanCallServerTools] = useState(
+    Boolean(localStudio)
+  );
   const [canSendMessage, setCanSendMessage] = useState(false);
   const [canUpdateContext, setCanUpdateContext] = useState(false);
 
@@ -387,6 +422,16 @@ export function useMcpAppBridge(
     app.onhostcontextchanged = (ctx) => {
       if (ctx.theme) applyDocumentTheme(ctx.theme);
       if (ctx.styles?.variables) applyHostStyleVariables(ctx.styles.variables);
+      if (
+        ctx.displayMode === "inline" ||
+        ctx.displayMode === "fullscreen" ||
+        ctx.displayMode === "pip"
+      ) {
+        setDisplayMode(ctx.displayMode);
+      }
+      if (Array.isArray(ctx.availableDisplayModes)) {
+        setAvailableDisplayModes(ctx.availableDisplayModes);
+      }
     };
 
     (async () => {
@@ -399,11 +444,22 @@ export function useMcpAppBridge(
         if (ctx?.styles?.variables) {
           applyHostStyleVariables(ctx.styles.variables);
         }
+        if (
+          ctx?.displayMode === "inline" ||
+          ctx?.displayMode === "fullscreen" ||
+          ctx?.displayMode === "pip"
+        ) {
+          setDisplayMode(ctx.displayMode);
+        }
+        if (Array.isArray(ctx?.availableDisplayModes)) {
+          setAvailableDisplayModes(ctx.availableDisplayModes);
+        }
 
         const caps = app.getHostCapabilities();
         setCanCallServerTools(Boolean(caps?.serverTools));
         setCanSendMessage(Boolean(caps?.message));
         setCanUpdateContext(Boolean(caps?.updateModelContext));
+        setConnectionMode("mcp-app");
         setIsConnected(true);
       } catch {
         // Standalone iframe without MCP host bridge — fall back cleanly
@@ -433,22 +489,44 @@ export function useMcpAppBridge(
     [isConnected, canSendMessage]
   );
 
+  const canToggleFullscreen =
+    connectionMode === "mcp-app" &&
+    availableDisplayModes.includes("fullscreen") &&
+    availableDisplayModes.includes("inline");
+
+  const toggleFullscreen = useCallback(async (): Promise<boolean> => {
+    const app = appRef.current;
+    if (!app || !isConnected || !canToggleFullscreen) return false;
+    const nextMode: StudioDisplayMode =
+      displayMode === "fullscreen" ? "inline" : "fullscreen";
+    try {
+      const res = await app.requestDisplayMode({ mode: nextMode });
+      if (
+        res.mode === "inline" ||
+        res.mode === "fullscreen" ||
+        res.mode === "pip"
+      ) {
+        setDisplayMode(res.mode);
+      }
+      return true;
+    } catch {
+      return false;
+    }
+  }, [isConnected, canToggleFullscreen, displayMode]);
+
   const saveGraphToServer = useCallback(
     async (graph: IntentGraph): Promise<boolean> => {
       const app = appRef.current;
-      if (!app || !isConnected || !canCallServerTools) return false;
+      const isLocal = connectionMode === "local-studio" && Boolean(localStudio);
+      if (!isConnected || !canCallServerTools || (!app && !isLocal)) {
+        return false;
+      }
       savingRef.current = true;
       hydrationSeqRef.current += 1;
       const targetSpecPath = specPathRef.current;
       try {
-        const res = await app.callServerTool({
-          name: "intent_write",
-          arguments: {
-            graph,
-            ...(targetSpecPath ? { specPath: targetSpecPath } : {}),
-          },
-        });
-        const sc = res.structuredContent as
+        let isError = false;
+        let sc:
           | {
               graph?: unknown;
               yaml?: string;
@@ -462,6 +540,34 @@ export function useMcpAppBridge(
               stateVersion?: number;
             }
           | undefined;
+
+        if (isLocal && localStudio) {
+          const response = await fetch("/api/studio/write", {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              "X-RailSpec-Token": localStudio.token,
+            },
+            body: JSON.stringify({
+              graph,
+              ...(targetSpecPath ? { specPath: targetSpecPath } : {}),
+            }),
+          });
+          isError = !response.ok;
+          if (response.ok) {
+            sc = (await response.json()) as typeof sc;
+          }
+        } else if (app) {
+          const res = await app.callServerTool({
+            name: "intent_write",
+            arguments: {
+              graph,
+              ...(targetSpecPath ? { specPath: targetSpecPath } : {}),
+            },
+          });
+          isError = Boolean(res.isError);
+          sc = res.structuredContent as typeof sc;
+        }
         const parsedPayload = parseStudioPayload(sc, targetSpecPath);
         if (parsedPayload) {
           hydrationSeqRef.current += 1;
@@ -487,23 +593,24 @@ export function useMcpAppBridge(
         if (typeof sc?.yaml === "string") {
           lastYamlRef.current = sc.yaml;
         }
-        return !res.isError;
+        return !isError;
       } catch {
         return false;
       } finally {
         savingRef.current = false;
       }
     },
-    [isConnected, canCallServerTools]
+    [isConnected, canCallServerTools, connectionMode, localStudio]
   );
 
   const refreshFromServer = useCallback(
     async (force = false, targetSpecPath?: string): Promise<boolean> => {
       const app = appRef.current;
+      const isLocal = connectionMode === "local-studio" && Boolean(localStudio);
       if (
-        !app ||
         !isConnected ||
         !canCallServerTools ||
+        (!app && !isLocal) ||
         refreshingRef.current ||
         (!force && savingRef.current)
       ) {
@@ -523,21 +630,8 @@ export function useMcpAppBridge(
           pinnedSpecPathRef.current,
           pinnedWorkspaceRootRef.current
         );
-        const res = await app.callServerTool({
-          name: "intent_read",
-          arguments: requestedPath
-            ? {
-                specPath: requestedPath,
-                ...(targetSpecPath ? { activate: true } : {}),
-              }
-            : {},
-        });
-        if (res.isError) return false;
-        // Discard stale background poll if a newer ontoolresult or local save arrived while in flight
-        if (!force && hydrationSeqRef.current !== startSeq) {
-          return false;
-        }
-        const sc = res.structuredContent as
+
+        let sc:
           | {
               initialized?: boolean;
               workspaceRoot?: string | null;
@@ -553,6 +647,35 @@ export function useMcpAppBridge(
               stateVersion?: number;
             }
           | undefined;
+
+        if (isLocal && localStudio) {
+          const qs = requestedPath
+            ? `?specPath=${encodeURIComponent(requestedPath)}`
+            : "";
+          const response = await fetch(`/api/studio/read${qs}`, {
+            headers: {
+              "X-RailSpec-Token": localStudio.token,
+            },
+          });
+          if (!response.ok) return false;
+          sc = (await response.json()) as typeof sc;
+        } else if (app) {
+          const res = await app.callServerTool({
+            name: "intent_read",
+            arguments: requestedPath
+              ? {
+                  specPath: requestedPath,
+                  ...(targetSpecPath ? { activate: true } : {}),
+                }
+              : {},
+          });
+          if (res.isError) return false;
+          sc = res.structuredContent as typeof sc;
+        }
+        // Discard stale background poll if a newer ontoolresult or local save arrived while in flight
+        if (!force && hydrationSeqRef.current !== startSeq) {
+          return false;
+        }
         const parsedPayload = parseStudioPayload(sc, requestedPath ?? null);
         if (!parsedPayload) return false;
         if (!force && lastSigRef.current === parsedPayload.signature) {
@@ -597,7 +720,7 @@ export function useMcpAppBridge(
         refreshingRef.current = false;
       }
     },
-    [isConnected, canCallServerTools]
+    [isConnected, canCallServerTools, connectionMode, localStudio]
   );
 
   const switchSpec = useCallback(
@@ -614,7 +737,10 @@ export function useMcpAppBridge(
   );
 
   useEffect(() => {
-    if (!isEmbedded || !isConnected || !canCallServerTools) return;
+    if (!isConnected || !canCallServerTools) return;
+    if (connectionMode === "local-studio") {
+      void refreshFromServer(true);
+    }
     const handleFocus = () => {
       void refreshFromServer(false);
     };
@@ -639,7 +765,7 @@ export function useMcpAppBridge(
       document.removeEventListener("visibilitychange", handleVisibility);
       window.clearInterval(interval);
     };
-  }, [isEmbedded, isConnected, canCallServerTools, refreshFromServer]);
+  }, [isConnected, canCallServerTools, connectionMode, refreshFromServer]);
 
   const sendSpecToChat = useCallback(
     (markdownSpec: string, specId: string) =>
@@ -839,6 +965,10 @@ export function useMcpAppBridge(
     () => ({
       isEmbedded,
       isConnected,
+      connectionMode,
+      displayMode,
+      canToggleFullscreen,
+      toggleFullscreen,
       initialized,
       isLocked,
       openedViaEntrypoint,
@@ -869,6 +999,10 @@ export function useMcpAppBridge(
     [
       isEmbedded,
       isConnected,
+      connectionMode,
+      displayMode,
+      canToggleFullscreen,
+      toggleFullscreen,
       initialized,
       isLocked,
       openedViaEntrypoint,
