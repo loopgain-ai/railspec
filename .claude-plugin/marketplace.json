@@ -8,7 +8,7 @@
     {
       "name": "railspec",
       "displayName": "RailSpec",
-      "version": "0.1.1",
+      "version": "0.1.2",
       "description": "Executable Intent Studio & deterministic MCP guardrails backed by intent.yaml: typed NL bindings, edge-case tests, PreToolUse guardrails, interactive MCP App Studio, and contract drift checks.",
       "author": {
         "name": "LoopGain Technologies Inc.",
