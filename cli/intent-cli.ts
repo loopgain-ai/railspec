@@ -1966,7 +1966,8 @@ async function main() {
           const loopgainCmd = resolveLoopGainCommand(
             typeof flags["loopgain-cmd"] === "string"
               ? flags["loopgain-cmd"]
-              : undefined
+              : undefined,
+            true
           );
           let decision: ControlDecision | undefined;
           if (loopgainCmd) {

@@ -32,6 +32,7 @@ export interface LoopGainInvokeResult {
 }
 
 const DEFAULT_CONTROLLER_TIMEOUT_MS = 10_000;
+export const DEFAULT_LOOPGAIN_CMD = "loopgain railspec-decide";
 
 export function decisionLogPathForEpisode(episodeLogPath: string): string {
   return episodeLogPath.endsWith(".jsonl")
@@ -48,9 +49,13 @@ export function resolveLoopGainMode(raw?: string | null): LoopGainMode {
   return "off";
 }
 
-export function resolveLoopGainCommand(explicit?: string | null): string | null {
+export function resolveLoopGainCommand(
+  explicit?: string | null,
+  fallbackToDefault = false
+): string | null {
   const cmd = (explicit ?? process.env.RAILSPEC_LOOPGAIN_CMD ?? "").trim();
-  return cmd.length > 0 ? cmd : null;
+  if (cmd.length > 0) return cmd;
+  return fallbackToDefault ? DEFAULT_LOOPGAIN_CMD : null;
 }
 
 /**

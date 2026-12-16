@@ -243,8 +243,12 @@ export function detectGraphDrift(
     }
   }
 
-  // 3. Phase 3 Invariant parseability & ID uniqueness drift
+  // 3. Phase 3 Invariant parseability, ID uniqueness & duplicate/conflicting rule drift
   const seenInvariants = new Set<string>();
+  const seenRuleSignatures = new Map<
+    string,
+    { id: string; on_violation: string }
+  >();
   for (const inv of graph.invariants) {
     if (seenInvariants.has(inv.id)) {
       findings.push({
@@ -257,6 +261,42 @@ export function detectGraphDrift(
       });
     }
     seenInvariants.add(inv.id);
+
+    const normalizedRuleKey = [
+      inv.rule.trim().replace(/\s+/g, " "),
+      (inv.when ?? "").trim().replace(/\s+/g, " "),
+      (inv.tools ?? [])
+        .map((t) => t.trim().toLowerCase())
+        .sort()
+        .join(","),
+    ].join("|");
+    const priorRule = seenRuleSignatures.get(normalizedRuleKey);
+    if (priorRule && priorRule.id !== inv.id) {
+      if (priorRule.on_violation !== inv.on_violation) {
+        findings.push({
+          id: `invariant-conflict-${inv.id}`,
+          severity: "warning",
+          category: "invariant",
+          nodeId: inv.id,
+          message: `Invariant "${inv.id}" duplicates "${priorRule.id}" (${inv.rule}) with conflicting on_violation ("${priorRule.on_violation}" vs "${inv.on_violation}").`,
+          suggestion: `Remove the duplicate invariant and keep a single rule with the intended on_violation action.`,
+        });
+      } else {
+        findings.push({
+          id: `invariant-dup-rule-${inv.id}`,
+          severity: "warning",
+          category: "invariant",
+          nodeId: inv.id,
+          message: `Invariant "${inv.id}" duplicates "${priorRule.id}" (${inv.rule}).`,
+          suggestion: `Remove the redundant invariant "${inv.id}" from intent.yaml.`,
+        });
+      }
+    } else {
+      seenRuleSignatures.set(normalizedRuleKey, {
+        id: inv.id,
+        on_violation: inv.on_violation,
+      });
+    }
 
     if (inv.when && !INVARIANT_RULE_REGEX.test(inv.when.trim())) {
       findings.push({

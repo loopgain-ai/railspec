@@ -280,3 +280,55 @@ test("Step 4 live seam: rollback CLI rejects unsafe refs, shadow mode logs witho
     rmSync(scratchDir, { recursive: true, force: true });
   }
 });
+
+test("detectGraphDrift flags duplicate and conflicting invariant rules", async () => {
+  const { build } = await import("esbuild");
+  const res = await build({
+    entryPoints: ["src/engine/drift.ts"],
+    bundle: true,
+    write: false,
+    platform: "node",
+    format: "esm",
+  });
+  const mod = await import(
+    `data:text/javascript;base64,${Buffer.from(res.outputFiles[0].text).toString("base64")}`
+  );
+
+  const report = mod.detectGraphDrift({
+    version: "0.1",
+    id: "dup-check",
+    intent: { raw: "Check duplicate rules." },
+    bindings: [],
+    assertions: [],
+    invariants: [
+      {
+        id: "inv-01",
+        rule: "command !invokes 'rm -rf'",
+        on_violation: "block_call",
+        tools: ["shell"],
+      },
+      {
+        id: "inv-02",
+        rule: "command !invokes 'rm -rf'",
+        on_violation: "block_call",
+        tools: ["shell"],
+      },
+      {
+        id: "inv-03",
+        rule: "command !invokes 'git push --force'",
+        on_violation: "require_approval",
+        tools: ["shell"],
+      },
+      {
+        id: "inv-04",
+        rule: "command !invokes 'git push --force'",
+        on_violation: "block_call",
+        tools: ["shell"],
+      },
+    ],
+  });
+
+  assert.equal(report.clean, false);
+  assert.ok(report.findings.some((f) => f.id === "invariant-dup-rule-inv-02"));
+  assert.ok(report.findings.some((f) => f.id === "invariant-conflict-inv-04"));
+});
