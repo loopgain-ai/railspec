@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
+  <defs>
+    <linearGradient id="rs-bg" x1="0" y1="0" x2="64" y2="64" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#1c1c22"/>
+      <stop offset="100%" stop-color="#09090b"/>
+    </linearGradient>
+    <linearGradient id="rs-rail-l" x1="16" y1="48" x2="38" y2="15" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#6366f1"/>
+      <stop offset="100%" stop-color="#a5b4fc"/>
+    </linearGradient>
+    <linearGradient id="rs-rail-r" x1="29" y1="48" x2="51" y2="15" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#4f46e5"/>
+      <stop offset="100%" stop-color="#34d399"/>
+    </linearGradient>
+  </defs>
+  <rect width="64" height="64" rx="15" fill="url(#rs-bg)"/>
+  <rect x="1.5" y="1.5" width="61" height="61" rx="13.5" stroke="#6366f1" stroke-opacity="0.45" stroke-width="1.5"/>
+  <!-- Spec cross-ties locked between the guardrails -->
+  <line x1="17" y1="40" x2="30" y2="40" stroke="#38bdf8" stroke-width="3" stroke-linecap="round"/>
+  <line x1="22.5" y1="29" x2="35.5" y2="29" stroke="#a78bfa" stroke-width="3" stroke-linecap="round"/>
+  <line x1="31" y1="20" x2="44" y2="20" stroke="#fb7185" stroke-width="3" stroke-linecap="round"/>
+  <!-- Parallel curved guardrails -->
+  <path d="M16 48C16 32 26 24 38 15" stroke="url(#rs-rail-l)" stroke-width="3.75" stroke-linecap="round"/>
+  <path d="M29 48C29 32 39 24 51 15" stroke="url(#rs-rail-r)" stroke-width="3.75" stroke-linecap="round"/>
+  <!-- Origin & verified intent terminus nodes -->
+  <circle cx="16" cy="48" r="2.75" fill="#818cf8"/>
+  <circle cx="51" cy="15" r="7.5" fill="#34d399" fill-opacity="0.18"/>
+  <circle cx="51" cy="15" r="4" fill="#34d399"/>
+</svg>

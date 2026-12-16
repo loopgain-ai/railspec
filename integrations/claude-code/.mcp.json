@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "railspec": {
+      "command": "npx",
+      "args": ["-y", "railspec-mcp"]
+    }
+  }
+}
