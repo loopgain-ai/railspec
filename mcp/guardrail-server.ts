@@ -33,6 +33,13 @@ import {
   type WorkspaceSpecEntry,
 } from "../src/ir/schema";
 import {
+  type ControlDecision,
+  ControlDecisionSchema,
+  type EpisodeStatusSnapshot,
+  type VerificationPacket,
+  VerificationPacketSchema,
+} from "../src/ir/contract";
+import {
   type CounterexampleCase,
   CounterexampleCaseSchema,
 } from "../src/engine/counterexamples";
@@ -1642,10 +1649,86 @@ export class GuardrailMcpServer {
       counterexamples: state.pushedCounterexamples,
       suggestedInvariants: state.pushedInvariants,
       finalAudit: state.pushedFinalAudit,
+      latestEpisode: this.readLatestEpisodeStatus(rootDir),
       availableSpecs: this.listWorkspaceSpecs(rootDir, specPath),
       recentWorkspaces: this.listRecentWorkspaces(rootDir, specPath),
       stateVersion: state.stateVersion,
     };
+  }
+
+  private readLatestEpisodeStatus(rootDir: string): EpisodeStatusSnapshot | null {
+    try {
+      const statePath = join(rootDir, ".railspec", "episode-state.json");
+      if (!existsSync(statePath)) return null;
+      const stateRaw = JSON.parse(readFileSync(statePath, "utf8")) as {
+        episode_id?: unknown;
+        session_id?: unknown;
+        iteration?: unknown;
+        updated_at?: unknown;
+      };
+      if (
+        typeof stateRaw?.episode_id !== "string" ||
+        !stateRaw.episode_id.trim()
+      ) {
+        return null;
+      }
+      const safeId = stateRaw.episode_id.replace(/[^a-zA-Z0-9._-]+/g, "_");
+      const episodesDir = join(rootDir, ".railspec", "episodes");
+      const packetLogPath = join(episodesDir, `${safeId}.jsonl`);
+      if (!existsSync(packetLogPath)) return null;
+
+      const packetLines = readFileSync(packetLogPath, "utf8")
+        .split(/\r?\n/)
+        .map((l) => l.trim())
+        .filter(Boolean);
+      if (packetLines.length === 0) return null;
+
+      const lastPacketCheck = VerificationPacketSchema.safeParse(
+        JSON.parse(packetLines[packetLines.length - 1])
+      );
+      if (!lastPacketCheck.success) return null;
+      const packet: VerificationPacket = lastPacketCheck.data;
+
+      let decision: ControlDecision | null = null;
+      const decisionLogPath = join(episodesDir, `${safeId}.decisions.jsonl`);
+      if (existsSync(decisionLogPath)) {
+        const decisionLines = readFileSync(decisionLogPath, "utf8")
+          .split(/\r?\n/)
+          .map((l) => l.trim())
+          .filter(Boolean);
+        if (decisionLines.length > 0) {
+          const check = ControlDecisionSchema.safeParse(
+            JSON.parse(decisionLines[decisionLines.length - 1])
+          );
+          if (check.success) decision = check.data;
+        }
+      }
+
+      const modeEnv = (process.env.RAILSPEC_LOOPGAIN_MODE ?? "off")
+        .trim()
+        .toLowerCase();
+      const loopgainMode =
+        modeEnv === "enforce"
+          ? "enforce"
+          : modeEnv === "shadow"
+            ? "shadow"
+            : "off";
+
+      return {
+        episode_id: packet.episode_id,
+        session_id: packet.session_id,
+        iteration: packet.iteration,
+        loopgain_mode: loopgainMode,
+        packet,
+        decision,
+        updated_at:
+          typeof stateRaw.updated_at === "string"
+            ? stateRaw.updated_at
+            : packet.timestamp,
+      };
+    } catch {
+      return null;
+    }
   }
 
   private studioPayload(phase?: string) {

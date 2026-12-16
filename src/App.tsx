@@ -14,6 +14,7 @@ import {
   type IntentGraph,
   type SuggestedInvariant,
 } from "./ir/schema";
+import { type EpisodeStatusSnapshot } from "./ir/contract";
 import { type CounterexampleCase } from "./engine/counterexamples";
 import {
   clearStoredGraph,
@@ -167,6 +168,8 @@ export default function App({
     SuggestedInvariant[]
   >([]);
   const [finalAudit, setFinalAudit] = useState<FinalAuditResult | null>(null);
+  const [latestEpisode, setLatestEpisode] =
+    useState<EpisodeStatusSnapshot | null>(null);
   const [showNewFeatureBar, setShowNewFeatureBar] = useState(false);
   const [newFeatureBrief, setNewFeatureBrief] = useState("");
   const [entrypointBannerDismissed, setEntrypointBannerDismissed] =
@@ -320,6 +323,12 @@ export default function App({
       setFinalAudit(payload.finalAudit);
     } else if (!isSameSpec) {
       setFinalAudit(null);
+    }
+
+    if (payload.latestEpisode !== undefined) {
+      setLatestEpisode(payload.latestEpisode);
+    } else if (!isSameSpec) {
+      setLatestEpisode(null);
     }
 
     if (payload.phase) setPhase(payload.phase);
@@ -1586,6 +1595,7 @@ export default function App({
               <DriftPanel
                 report={driftReport}
                 finalAudit={finalAudit}
+                latestEpisode={latestEpisode}
                 onAutoFix={handleAutoFixDrift}
                 onRunSemanticAudit={
                   canDelegateToHost ? handleHostDriftAudit : undefined
