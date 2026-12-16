@@ -10,7 +10,6 @@
   "homepage": "https://railspec.dev",
   "repository": "https://github.com/loopgain-ai/railspec",
   "license": "Apache-2.0",
-  "category": "development",
   "keywords": [
     "guardrails",
     "spec-driven-development",
@@ -20,9 +19,7 @@
     "vitest",
     "pytest"
   ],
-  "logo": "./assets/logo.svg",
   "skills": "./skills",
   "commands": "./commands",
-  "hooks": "./hooks/hooks.json",
   "mcpServers": "./.mcp.json"
 }

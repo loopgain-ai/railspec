@@ -10,7 +10,6 @@
   "homepage": "https://railspec.dev",
   "repository": "https://github.com/loopgain-ai/railspec",
   "license": "Apache-2.0",
-  "category": "development",
   "keywords": [
     "guardrails",
     "spec-driven-development",
@@ -20,7 +19,6 @@
     "vitest",
     "pytest"
   ],
-  "logo": "./integrations/antigravity/assets/logo.svg",
   "skills": "./.agents/skills",
   "commands": "./integrations/claude-code/commands",
   "hooks": "./integrations/claude-code/hooks/hooks.json",
