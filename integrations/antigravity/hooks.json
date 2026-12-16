@@ -25,6 +25,25 @@
           }
         ]
       }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"${PLUGIN_ROOT:-.}/bin/intent-cli.mjs\" hook --format antigravity",
+            "timeout": 45
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "type": "command",
+        "command": "node \"${PLUGIN_ROOT:-.}/bin/intent-cli.mjs\" hook --format antigravity",
+        "timeout": 45
+      }
     ]
   }
 }

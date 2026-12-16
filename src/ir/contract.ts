@@ -186,6 +186,16 @@ export const ControlDecisionSchema = z.object({
   }),
 });
 
+export const EpisodeStatusSnapshotSchema = z.object({
+  episode_id: z.string().min(1),
+  session_id: z.string().min(1),
+  iteration: z.number().int().positive(),
+  loopgain_mode: z.enum(["off", "shadow", "enforce"]),
+  packet: VerificationPacketSchema,
+  decision: ControlDecisionSchema.nullable(),
+  updated_at: z.string().min(1),
+});
+
 export type ResetReason = z.infer<typeof ResetReasonSchema>;
 export type VerificationScope = z.infer<typeof VerificationScopeSchema>;
 export type VerifierStatus = z.infer<typeof VerifierStatusSchema>;
@@ -201,3 +211,4 @@ export type VerificationContext = z.infer<typeof VerificationContextSchema>;
 export type VerificationTelemetry = z.infer<typeof VerificationTelemetrySchema>;
 export type VerificationPacket = z.infer<typeof VerificationPacketSchema>;
 export type ControlDecision = z.infer<typeof ControlDecisionSchema>;
+export type EpisodeStatusSnapshot = z.infer<typeof EpisodeStatusSnapshotSchema>;

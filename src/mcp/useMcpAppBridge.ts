@@ -19,6 +19,10 @@ import {
   WorkspaceSpecEntrySchema,
 } from "../ir/schema";
 import {
+  type EpisodeStatusSnapshot,
+  EpisodeStatusSnapshotSchema,
+} from "../ir/contract";
+import {
   type CounterexampleCase,
   CounterexampleCaseSchema,
 } from "../engine/counterexamples";
@@ -39,6 +43,7 @@ export interface McpToolHydration {
   counterexamples?: CounterexampleCase[];
   suggestedInvariants?: SuggestedInvariant[];
   finalAudit?: FinalAuditResult | null;
+  latestEpisode?: EpisodeStatusSnapshot | null;
   availableSpecs?: WorkspaceSpecEntry[];
   recentWorkspaces?: RecentWorkspaceEntry[];
 }
@@ -140,6 +145,7 @@ function parseStudioPayload(
         counterexamples?: unknown[];
         suggestedInvariants?: unknown[];
         finalAudit?: unknown;
+        latestEpisode?: unknown;
         availableSpecs?: unknown[];
         recentWorkspaces?: unknown[];
         stateVersion?: number;
@@ -228,6 +234,14 @@ function parseStudioPayload(
     if (check.success) parsedFinalAudit = check.data;
   }
 
+  let parsedLatestEpisode: EpisodeStatusSnapshot | null | undefined;
+  if (sc.latestEpisode === null) {
+    parsedLatestEpisode = null;
+  } else if (sc.latestEpisode && typeof sc.latestEpisode === "object") {
+    const check = EpisodeStatusSnapshotSchema.safeParse(sc.latestEpisode);
+    if (check.success) parsedLatestEpisode = check.data;
+  }
+
   let parsedAvailableSpecs: WorkspaceSpecEntry[] | undefined;
   if (Array.isArray(sc.availableSpecs)) {
     parsedAvailableSpecs = [];
@@ -256,6 +270,7 @@ function parseStudioPayload(
     counterexamples: parsedCounterexamples ?? [],
     suggestedInvariants: parsedSuggestedInvariants ?? [],
     finalAudit: parsedFinalAudit ?? null,
+    latestEpisode: parsedLatestEpisode ?? null,
     availableSpecs: parsedAvailableSpecs ?? [],
     recentWorkspaces: parsedRecentWorkspaces ?? [],
   });
@@ -271,6 +286,7 @@ function parseStudioPayload(
       counterexamples: parsedCounterexamples,
       suggestedInvariants: parsedSuggestedInvariants,
       finalAudit: parsedFinalAudit,
+      latestEpisode: parsedLatestEpisode,
       availableSpecs: parsedAvailableSpecs,
       recentWorkspaces: parsedRecentWorkspaces,
     },
