@@ -360,7 +360,8 @@ test("RailSpec MCP server covers all 5 steps, MCP App UI resource, drift checks,
       name: "guardrail_evaluate_tool_call",
       arguments: { tool: "email.send_template", payload: { batch_size: 650 } },
     });
-    assert.equal(blockedRes.result.isError, true);
+    assert.equal(blockedRes.result.isError, false);
+    assert.equal(blockedRes.result.structuredContent.allowed, false);
     assert.equal(blockedRes.result.structuredContent.action, "halt_and_alert");
 
     const auditRes = await client.send("tools/call", {
@@ -538,6 +539,8 @@ test("all RailSpec ecosystem plugin manifests and staged Antigravity binaries ar
     "integrations/antigravity/mcp_config.json",
     "integrations/antigravity/hooks.json",
     ".claude-plugin/plugin.json",
+    ".claude-plugin/marketplace.json",
+    ".cursor-plugin/plugin.json",
     ".mcp.json",
     "integrations/claude-code/hooks/hooks.json",
     "integrations/claude-code/settings.example.json",

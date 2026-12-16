@@ -254,7 +254,7 @@ export function DriftPanel({
             npm run railspec -- drift --all
           </code>
           <p className="text-[11px] text-zinc-500">
-            In Antigravity, Claude Code, Codex, or Cursor, call{" "}
+            In Antigravity, Claude Code, Codex, or Grok Build/Cursor, call{" "}
             <code>intent_check_drift</code> to combine deterministic Tier 1
             checks with a fresh-eyes semantic code review (no external API key
             needed).

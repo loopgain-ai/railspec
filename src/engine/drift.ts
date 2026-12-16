@@ -79,6 +79,18 @@ export function detectGraphDrift(
     ? extractSchemaTokens(combinedSchema)
     : null;
 
+  const knownToolRefs = new Set<string>();
+  for (const inv of graph.invariants) {
+    for (const t of inv.tools ?? []) {
+      knownToolRefs.add(t);
+    }
+  }
+  for (const b of graph.bindings) {
+    if (b.type === "action" && b.schema_ref) {
+      knownToolRefs.add(b.schema_ref);
+    }
+  }
+
   for (let i = 0; i < sortedBindings.length; i++) {
     const b = sortedBindings[i];
 
@@ -150,7 +162,7 @@ export function detectGraphDrift(
         if (fileText === null) {
           findings.push({
             id: `binding-file-${b.id}`,
-            severity: "warning",
+            severity: "error",
             category: "binding",
             nodeId: b.id,
             message: `Binding "${b.phrase}" references "${filePart}" in schema_ref "${b.schema_ref}", but that file was not found in the workspace.`,
@@ -169,7 +181,7 @@ export function detectGraphDrift(
           if (!hasAllSegments) {
             findings.push({
               id: `binding-symbol-${b.id}`,
-              severity: "warning",
+              severity: "error",
               category: "binding",
               nodeId: b.id,
               message: `Binding "${b.phrase}" references symbol "${symbolPart}" in "${filePart}", which was not found in that file.`,
@@ -177,14 +189,18 @@ export function detectGraphDrift(
             });
           }
         }
-      } else if (b.type !== "action" && schemaTokens) {
+      } else if (
+        b.type !== "action" &&
+        !knownToolRefs.has(b.schema_ref) &&
+        schemaTokens
+      ) {
         const symbolTarget = hashIdx > 0 ? symbolPart : b.schema_ref;
         const parts = symbolTarget.split(".");
         const leaf = parts[parts.length - 1]?.toLowerCase();
         if (leaf && !schemaTokens.has(leaf)) {
           findings.push({
             id: `binding-schema-${b.id}`,
-            severity: "warning",
+            severity: "error",
             category: "binding",
             nodeId: b.id,
             message: `Binding "${b.phrase}" references "${b.schema_ref}", but "${leaf}" was not found in schema_context.`,

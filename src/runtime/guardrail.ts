@@ -9,12 +9,24 @@ export interface ToolCall {
   payload: Record<string, unknown>;
 }
 
+export interface GuardrailViolation {
+  invariant: Invariant;
+  reason: string;
+}
+
 export interface GuardrailDecision {
   allowed: boolean;
   action: "allow" | Invariant["on_violation"];
   violatedInvariant?: Invariant;
+  violations?: GuardrailViolation[];
   reason: string;
 }
+
+const VIOLATION_SEVERITY: Record<Invariant["on_violation"], number> = {
+  block_call: 1,
+  require_approval: 2,
+  halt_and_alert: 3,
+};
 
 const FORBIDDEN_FIELD_SEGMENTS = new Set([
   "__proto__",
@@ -241,23 +253,78 @@ function tokenizeShellArgs(subcmd: string): string[] {
   return tokens.slice(idx);
 }
 
-export function matchesCommandInvocation(
-  commandStr: string,
-  patternStr: string
-): boolean {
-  const patternTokens = tokenizeShellArgs(patternStr);
-  if (patternTokens.length === 0) return false;
-  const targetBin = patternTokens[0].split("/").pop() ?? patternTokens[0];
-  const requiredFlags: string[] = [];
-  const requiredPositionals: string[] = [];
-  for (const tok of patternTokens.slice(1)) {
-    if (tok.startsWith("-")) requiredFlags.push(tok);
-    else requiredPositionals.push(tok);
-  }
+const INLINE_SHELLS = new Set(["sh", "bash", "zsh", "dash", "ksh", "ash"]);
 
+const CANONICAL_FLAG_ALIASES: Record<string, Record<string, readonly string[]>> = {
+  git: {
+    "--force": ["-f", "--force-with-lease", "--force-if-includes"],
+    "--no-verify": ["-n"],
+  },
+};
+
+function matchesFlag(
+  requiredFlag: string,
+  shortFlags: Set<string>,
+  longFlags: string[],
+  targetBin: string
+): boolean {
+  const checkSingle = (flag: string): boolean => {
+    if (flag.startsWith("--")) {
+      return longFlags.some((lf) => lf === flag || lf.startsWith(`${flag}=`));
+    }
+    return Array.from(flag.slice(1)).every((ch) => shortFlags.has(ch));
+  };
+  if (checkSingle(requiredFlag)) return true;
+  const aliases = CANONICAL_FLAG_ALIASES[targetBin]?.[requiredFlag];
+  if (aliases) {
+    return aliases.some((alias) => checkSingle(alias));
+  }
+  return false;
+}
+
+function extractNestedShellCommands(argv: string[]): string[] {
+  if (argv.length < 3) return [];
+  const bin = argv[0].split("/").pop() ?? argv[0];
+  if (!INLINE_SHELLS.has(bin)) return [];
+  for (let i = 1; i < argv.length - 1; i++) {
+    const arg = argv[i];
+    if (
+      arg === "-c" ||
+      (arg.startsWith("-") && !arg.startsWith("--") && arg.slice(1).includes("c"))
+    ) {
+      return [argv[i + 1]];
+    }
+  }
+  return [];
+}
+
+function matchesCommandInvocationDepth(
+  commandStr: string,
+  targetBin: string,
+  requiredFlags: string[],
+  requiredPositionals: string[],
+  depth: number
+): boolean {
+  if (depth > 3) return false;
   for (const subcmd of splitShellSubcommands(commandStr)) {
     const argv = tokenizeShellArgs(subcmd);
     if (argv.length === 0) continue;
+
+    // Recursively inspect `sh -c "..."`, `bash -lc "..."`, `zsh -c "..."` payloads
+    for (const nested of extractNestedShellCommands(argv)) {
+      if (
+        matchesCommandInvocationDepth(
+          nested,
+          targetBin,
+          requiredFlags,
+          requiredPositionals,
+          depth + 1
+        )
+      ) {
+        return true;
+      }
+    }
+
     const bin = argv[0].split("/").pop() ?? argv[0];
     if (bin !== targetBin) continue;
 
@@ -278,25 +345,65 @@ export function matchesCommandInvocation(
       }
     }
 
-    const flagsOk = requiredFlags.every((flag) => {
-      if (flag.startsWith("--")) {
-        return longFlags.some((lf) => lf === flag || lf.startsWith(`${flag}=`));
-      }
-      return Array.from(flag.slice(1)).every((ch) => shortFlags.has(ch));
-    });
-    if (!flagsOk) continue;
-
     let posCursor = 0;
-    for (const pos of positionals) {
-      if (posCursor < requiredPositionals.length && pos === requiredPositionals[posCursor]) {
+    let pushPosIndex = -1;
+    for (let pi = 0; pi < positionals.length; pi++) {
+      const pos = positionals[pi];
+      if (
+        posCursor < requiredPositionals.length &&
+        pos === requiredPositionals[posCursor]
+      ) {
+        if (pos === "push" && pushPosIndex === -1) {
+          pushPosIndex = pi;
+        }
         posCursor += 1;
       }
     }
-    if (posCursor === requiredPositionals.length) {
-      return true;
-    }
+    if (posCursor !== requiredPositionals.length) continue;
+
+    // For `git push --force`, also catch `+refspec` force pushes (e.g. `git -C . push origin +main`)
+    const hasGitForceRefspec =
+      targetBin === "git" &&
+      pushPosIndex >= 0 &&
+      positionals.slice(pushPosIndex + 1).some((arg) => arg.startsWith("+") && arg.length > 1);
+
+    const flagsOk = requiredFlags.every((flag) => {
+      if (matchesFlag(flag, shortFlags, longFlags, targetBin)) return true;
+      if (
+        hasGitForceRefspec &&
+        (flag === "--force" || flag === "-f")
+      ) {
+        return true;
+      }
+      return false;
+    });
+    if (!flagsOk) continue;
+
+    return true;
   }
   return false;
+}
+
+export function matchesCommandInvocation(
+  commandStr: string,
+  patternStr: string
+): boolean {
+  const patternTokens = tokenizeShellArgs(patternStr);
+  if (patternTokens.length === 0) return false;
+  const targetBin = patternTokens[0].split("/").pop() ?? patternTokens[0];
+  const requiredFlags: string[] = [];
+  const requiredPositionals: string[] = [];
+  for (const tok of patternTokens.slice(1)) {
+    if (tok.startsWith("-")) requiredFlags.push(tok);
+    else requiredPositionals.push(tok);
+  }
+  return matchesCommandInvocationDepth(
+    commandStr,
+    targetBin,
+    requiredFlags,
+    requiredPositionals,
+    0
+  );
 }
 
 function safeCompileRegex(pattern: string): RegExp | null {
@@ -384,6 +491,8 @@ export class GuardrailEngine {
       tool: call.tool,
     };
 
+    const violations: GuardrailViolation[] = [];
+
     for (const inv of this.invariants) {
       if (
         Array.isArray(inv.tools) &&
@@ -396,12 +505,11 @@ export class GuardrailEngine {
       if (inv.when) {
         const whenMatch = inv.when.trim().match(INVARIANT_RULE_REGEX);
         if (!whenMatch) {
-          return {
-            allowed: false,
-            action: inv.on_violation,
-            violatedInvariant: inv,
+          violations.push({
+            invariant: inv,
             reason: `Invalid invariant ${inv.id}: when-clause "${inv.when}" cannot be parsed (fail-closed).`,
-          };
+          });
+          continue;
         }
         const [, whenField, whenOp, whenRawVal] = whenMatch;
         const whenLookup = getFieldValue(context, whenField);
@@ -416,24 +524,21 @@ export class GuardrailEngine {
 
       const match = inv.rule.trim().match(INVARIANT_RULE_REGEX);
       if (!match) {
-        return {
-          allowed: false,
-          action: inv.on_violation,
-          violatedInvariant: inv,
+        violations.push({
+          invariant: inv,
           reason: `Invalid invariant ${inv.id}: rule "${inv.rule}" cannot be parsed (fail-closed).`,
-        };
+        });
+        continue;
       }
 
       const [, field, op, rawVal] = match;
       const lookup = getFieldValue(context, field);
       if (!lookup.found) {
         if (inv.required) {
-          return {
-            allowed: false,
-            action: inv.on_violation,
-            violatedInvariant: inv,
+          violations.push({
+            invariant: inv,
             reason: `Violated ${inv.id}: required field "${field}" is missing for "${inv.rule}"`,
-          };
+          });
         }
         continue;
       }
@@ -442,13 +547,38 @@ export class GuardrailEngine {
       const passed = compare(lookup.value, op, expected);
 
       if (!passed) {
-        return {
-          allowed: false,
-          action: inv.on_violation,
-          violatedInvariant: inv,
+        violations.push({
+          invariant: inv,
           reason: `Violated ${inv.id}: ${field} (${String(lookup.value)}) failed "${inv.rule}"`,
-        };
+        });
       }
+    }
+
+    if (violations.length > 0) {
+      // Escalate to the most severe violated action: halt_and_alert > require_approval > block_call
+      let primary = violations[0];
+      for (let i = 1; i < violations.length; i++) {
+        if (
+          VIOLATION_SEVERITY[violations[i].invariant.on_violation] >
+          VIOLATION_SEVERITY[primary.invariant.on_violation]
+        ) {
+          primary = violations[i];
+        }
+      }
+      const combinedReason =
+        violations.length === 1
+          ? primary.reason
+          : `${primary.reason} (+${violations.length - 1} more: ${violations
+              .filter((v) => v !== primary)
+              .map((v) => v.invariant.id)
+              .join(", ")})`;
+      return {
+        allowed: false,
+        action: primary.invariant.on_violation,
+        violatedInvariant: primary.invariant,
+        violations,
+        reason: combinedReason,
+      };
     }
 
     return {

@@ -6,7 +6,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node \"/path/to/railspec/dist-mcp/intent-cli.mjs\" hook --format claude",
+            "command": "npx -y railspec hook --format claude",
             "timeout": 10
           }
         ]

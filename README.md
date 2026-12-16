@@ -119,7 +119,7 @@ npx railspec guard --spec ./intent.yaml \
 
 ### 2. Wire into AI coding agents (Zero API Key Needed)
 
-When installed in **Antigravity, Claude Code, Claude Desktop, OpenAI Codex, or Cursor**, your coding agent *is* the LLM—no external `LLM_API_KEY` is required. The agent reads your real workspace schemas, resolves ambiguities and edge cases with you, persists `intent.yaml` via MCP tools, enforces `PreToolUse` guardrails, and runs Tier 1 + Tier 2 drift checks.
+When installed in **Antigravity, Claude Code, Claude Desktop, OpenAI Codex, or Grok Build/Cursor**, your coding agent *is* the LLM—no external `LLM_API_KEY` is required. The agent reads your real workspace schemas, resolves ambiguities and edge cases with you, persists `intent.yaml` via MCP tools, enforces `PreToolUse` guardrails, and runs Tier 1 + Tier 2 drift checks.
 
 * **Antigravity** (embedded side-pane Studio via MCP Apps + `PreToolUse` hook + rules & skill):
   ```bash
@@ -137,7 +137,7 @@ When installed in **Antigravity, Claude Code, Claude Desktop, OpenAI Codex, or C
   ```bash
   npx railspec setup codex
   ```
-* **Cursor** (`.cursor/mcp.json` and `.cursor/rules/railspec.mdc`):
+* **Grok Build/Cursor** (`.cursor/mcp.json` and `.cursor/rules/railspec.mdc`):
   ```bash
   npx railspec setup cursor --install /path/to/your/repo
   ```

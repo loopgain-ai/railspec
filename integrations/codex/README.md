@@ -5,26 +5,35 @@ and `AGENTS.md`, and connects to stdio MCP servers via `config.toml` (no
 external `LLM_API_KEY` required).
 
 ## Setup
-1. Build the MCP server and CLI:
+1. Install into a repo in one command (writes `.codex/config.toml` with
+   `npx -y railspec-mcp` and copies `.agents/skills/railspec/`):
    ```bash
-   npm run build
+   npx railspec setup codex --install /path/to/your/repo
    ```
-2. Add the `[mcp_servers.railspec]` block from
-   `integrations/codex/config.toml` to `~/.codex/config.toml` (or run
-   `npm run railspec -- setup codex` for the exact absolute path on your machine).
-3. Copy `.agents/skills/railspec/` and `AGENTS.md` into any target repo
-   so Codex automatically runs the 5-step contract & drift workflow.
-4. Enforce guardrails and check drift in shell scripts or CI with:
+   Or add the `[mcp_servers.railspec]` block from `integrations/codex/config.toml`
+   to `~/.codex/config.toml`.
+2. **RailSpec Studio UI in Codex:**
+   - **Codex Desktop (ChatGPT app):** Calling `intent_open_studio` renders the
+     interactive **RailSpec Studio** natively in the side panel (with **Compact**
+     toggle and live sync).
+   - **Codex CLI (terminal-only):** Run:
+     ```bash
+     npx railspec studio --spec ./intent.yaml
+     ```
+     to open the live-synced **RailSpec Studio** side-by-side in your browser
+     (changes from MCP calls sync automatically, and Studio edits auto-save back
+     to `intent.yaml`).
+3. Enforce guardrails and check drift in shell scripts or CI with:
    ```bash
-   npm run railspec -- guard --spec ./intent.yaml --tool <tool_name> --payload '<json>'
-   npm run railspec -- drift --spec ./intent.yaml
+   npx railspec guard --spec ./intent.yaml --tool <tool_name> --payload '<json>'
+   npx railspec drift --spec ./intent.yaml
    ```
    Or wrap any downstream MCP server in transparent proxy mode:
    ```toml
    [mcp_servers.guarded_db]
-   command = "node"
+   command = "npx"
    args = [
-     "/path/to/railspec/dist-mcp/guardrail-server.mjs",
+     "-y", "railspec-mcp",
      "--spec", "./intent.yaml",
      "--", "npx", "-y", "@modelcontextprotocol/server-postgres"
    ]

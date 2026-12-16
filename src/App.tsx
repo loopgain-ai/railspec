@@ -143,6 +143,9 @@ export default function App({
 
   const [issues, setIssues] = useState<AmbiguityIssue[]>([]);
   issuesRef.current = issues;
+  const [pushedIssuesByPhrase, setPushedIssuesByPhrase] = useState<
+    Record<string, AmbiguityIssue>
+  >({});
   const [pushedCases, setPushedCases] = useState<CounterexampleCase[]>([]);
   const [pushedInvariants, setPushedInvariants] = useState<
     SuggestedInvariant[]
@@ -221,6 +224,17 @@ export default function App({
     setLayoutNodes(payload.graph.layout?.nodes ?? []);
 
     const boundPhrases = new Set(payload.graph.bindings.map((b) => b.phrase));
+    if (payload.issues && payload.issues.length > 0) {
+      setPushedIssuesByPhrase((prev) => {
+        const next = isSameRaw ? { ...prev } : {};
+        for (const item of payload.issues ?? []) {
+          next[item.phrase] = item;
+        }
+        return next;
+      });
+    } else if (!isSameRaw) {
+      setPushedIssuesByPhrase({});
+    }
     const incomingIssues = (payload.issues ?? []).filter(
       (i) => !boundPhrases.has(i.phrase)
     );
@@ -426,7 +440,8 @@ export default function App({
     schema_ref?: string
   ) {
     setBindings((prev) => {
-      const existing = prev.find((b) => b.phrase === issue.phrase);
+      const existingIdx = prev.findIndex((b) => b.phrase === issue.phrase);
+      const existing = existingIdx >= 0 ? prev[existingIdx] : undefined;
       const nextNum =
         prev.reduce((max, b) => {
           const m = b.id.match(/^bind-(\d+)$/);
@@ -441,8 +456,16 @@ export default function App({
         schema_ref,
         definition,
       };
-      return [...prev.filter((b) => b.phrase !== issue.phrase), nextBinding];
+      if (existingIdx >= 0) {
+        return prev.map((b, i) => (i === existingIdx ? nextBinding : b));
+      }
+      return [...prev, nextBinding];
     });
+    if (issue.suggestions.length > 0) {
+      setPushedIssuesByPhrase((prev) =>
+        prev[issue.phrase] ? prev : { ...prev, [issue.phrase]: issue }
+      );
+    }
     const remaining = issuesRef.current.filter((i) => i.phrase !== issue.phrase);
     issuesRef.current = remaining;
     setIssues(remaining);
@@ -547,7 +570,9 @@ export default function App({
           : raw.indexOf(b.phrase);
       if (start < 0) continue;
       boundPhrases.add(b.phrase);
-      const matchingIssue = issues.find((i) => i.phrase === b.phrase);
+      const matchingIssue =
+        issues.find((i) => i.phrase === b.phrase) ??
+        pushedIssuesByPhrase[b.phrase];
       spans.push({
         kind: "binding",
         start,
@@ -720,7 +745,9 @@ export default function App({
               </span>
               {mcp.isConnected ? (
                 <span className="text-[10px] font-mono px-2 py-0.5 rounded-full border bg-indigo-500/15 border-indigo-500/40 text-indigo-300">
-                  Host Agent Connected
+                  {mcp.connectionMode === "local-studio"
+                    ? "Local Studio Synced"
+                    : "Host Agent Connected"}
                 </span>
               ) : (
                 proxyStatus && (
@@ -733,7 +760,7 @@ export default function App({
                     title={
                       proxyStatus.configured
                         ? `Server-side LLM proxy active (${proxyStatus.model})`
-                        : "No API key needed inside AI agents (Antigravity, Claude Code, Codex, Cursor). For standalone browser Live LLM mode, set LLM_API_KEY in .env."
+                        : "No API key needed inside AI agents (Antigravity, Claude Code, Codex, Grok Build/Cursor). For standalone browser Live LLM mode, set LLM_API_KEY in .env."
                     }
                   >
                     {proxyStatus.configured
@@ -741,6 +768,19 @@ export default function App({
                       : "Offline Demo"}
                   </span>
                 )
+              )}
+              {mcp.canToggleFullscreen && (
+                <button
+                  onClick={() => void mcp.toggleFullscreen()}
+                  className="text-[10px] font-mono px-2 py-0.5 rounded-full border bg-zinc-900 border-zinc-700 text-zinc-300 hover:border-indigo-400 transition"
+                  title={
+                    mcp.displayMode === "fullscreen"
+                      ? "Return RailSpec Studio to inline mode"
+                      : "Expand RailSpec Studio to fullscreen"
+                  }
+                >
+                  {mcp.displayMode === "fullscreen" ? "Compact" : "Expand"}
+                </button>
               )}
               <button
                 onClick={() =>
@@ -758,15 +798,33 @@ export default function App({
               <button
                 onClick={() => setPhase("p5")}
                 className={`text-[10px] font-mono px-2 py-0.5 rounded-full border transition ${
-                  driftReport.clean
-                    ? "bg-emerald-500/10 border-emerald-500/30 text-emerald-300 hover:border-emerald-400"
-                    : "bg-amber-500/15 border-amber-500/40 text-amber-300 hover:border-amber-300"
+                  !driftReport.clean
+                    ? "bg-amber-500/15 border-amber-500/40 text-amber-300 hover:border-amber-300"
+                    : finalAudit?.status === "fail"
+                      ? "bg-rose-500/15 border-rose-500/40 text-rose-300 hover:border-rose-300"
+                      : finalAudit?.status === "warn"
+                        ? "bg-amber-500/15 border-amber-500/40 text-amber-300 hover:border-amber-300"
+                        : "bg-emerald-500/10 border-emerald-500/30 text-emerald-300 hover:border-emerald-400"
                 }`}
-                title="View Tier 1 structural drift verification"
+                title={
+                  !driftReport.clean
+                    ? "View Tier 1 structural drift findings"
+                    : finalAudit?.status === "fail"
+                      ? "Tier 2 / workspace audit failed — click to inspect"
+                      : !schemaContext.trim() && !finalAudit
+                        ? "Structural spec checks passed (schema_context is empty; run intent_check_drift with schema/test files to verify code & DB)"
+                        : "View Tier 1 & Tier 2 drift verification"
+                }
               >
-                {driftReport.clean
-                  ? "0 drift"
-                  : `${driftReport.findings.length} drift`}
+                {!driftReport.clean
+                  ? `${driftReport.findings.length} drift`
+                  : finalAudit?.status === "fail"
+                    ? "audit fail"
+                    : finalAudit?.status === "warn"
+                      ? "audit warn"
+                      : !schemaContext.trim() && !finalAudit
+                        ? "0 spec drift"
+                        : "0 drift"}
               </button>
               {formattedSavedTime && (
                 <span className="text-[10px] font-mono text-zinc-500">
@@ -1217,6 +1275,15 @@ export default function App({
                     <div className="space-y-2">
                       {sortLintSuggestions(activeIssue.suggestions).map(
                         (s, i) => {
+                          const currentBinding = bindings.find(
+                            (b) => b.phrase === activeIssue.phrase
+                          );
+                          const isCurrent = Boolean(
+                            currentBinding &&
+                              currentBinding.definition === s.definition &&
+                              (currentBinding.schema_ref ?? "") ===
+                                (s.schema_ref ?? "")
+                          );
                           const isRecommended =
                             Boolean(s.recommended) ||
                             /\(recommended\)/i.test(s.label);
@@ -1236,14 +1303,21 @@ export default function App({
                               }
                               title={s.rationale}
                               className={`w-full text-left p-2.5 rounded-lg bg-zinc-950 border transition ${
-                                isRecommended
-                                  ? "border-emerald-500/50 hover:border-emerald-400"
-                                  : "border-zinc-800 hover:border-indigo-500"
+                                isCurrent
+                                  ? "border-indigo-400 bg-indigo-950/20"
+                                  : isRecommended
+                                    ? "border-emerald-500/50 hover:border-emerald-400"
+                                    : "border-zinc-800 hover:border-indigo-500"
                               }`}
                             >
                               <div className="flex justify-between gap-2 text-xs font-medium">
                                 <span>
                                   {cleanLabel}
+                                  {isCurrent && (
+                                    <span className="ml-1.5 px-1.5 py-0.5 rounded bg-indigo-500/20 text-indigo-300 font-semibold">
+                                      Current
+                                    </span>
+                                  )}
                                   {isRecommended && (
                                     <span className="ml-1.5 px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-400 font-semibold">
                                       (Recommended)
@@ -1257,6 +1331,11 @@ export default function App({
                               <code className="text-xs text-zinc-400">
                                 {s.definition}
                               </code>
+                              {s.schema_ref && (
+                                <p className="text-[10px] font-mono text-zinc-500 mt-0.5">
+                                  {s.schema_ref}
+                                </p>
+                              )}
                               {s.rationale && (
                                 <p className="text-[11px] text-zinc-500 mt-1">
                                   {s.rationale}
@@ -1275,10 +1354,18 @@ export default function App({
                         className="flex-1 bg-zinc-950 border border-zinc-800 rounded-lg px-3 py-1.5 text-xs"
                       />
                       <button
-                        onClick={() =>
-                          customDef.trim() &&
-                          applyBinding(activeIssue, "custom", customDef.trim())
-                        }
+                        onClick={() => {
+                          if (!customDef.trim()) return;
+                          const existingBinding = bindings.find(
+                            (b) => b.phrase === activeIssue.phrase
+                          );
+                          applyBinding(
+                            activeIssue,
+                            existingBinding?.type ?? "custom",
+                            customDef.trim(),
+                            existingBinding?.schema_ref
+                          );
+                        }}
                         className="text-xs px-3 py-1.5 rounded-lg bg-emerald-600 font-medium"
                       >
                         Bind

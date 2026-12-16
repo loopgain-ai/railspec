@@ -54,10 +54,33 @@ import {
   GuardrailEngine,
 } from "../src/runtime/guardrail";
 
+const SUPPORTED_PROTOCOL_VERSIONS = [
+  "2025-11-25",
+  "2025-06-18",
+  "2025-03-26",
+  "2024-11-05",
+] as const;
+const DEFAULT_PROTOCOL_VERSION = "2025-06-18";
 const PROTOCOL_VERSION = "2024-11-05";
+const MCP_UI_EXTENSION_ID = "io.modelcontextprotocol/ui";
 const STUDIO_APP_URI = "ui://railspec/studio.html";
 const LEGACY_STUDIO_APP_URI = "ui://intent-studio/app.html";
 const STUDIO_APP_MIME = "text/html;profile=mcp-app";
+const APP_VISIBLE_TOOL_META = {
+  ui: { visibility: ["model", "app"] as const },
+};
+const LOCAL_READ_ANNOTATIONS = {
+  readOnlyHint: true,
+  destructiveHint: false,
+  idempotentHint: true,
+  openWorldHint: false,
+};
+const LOCAL_WRITE_ANNOTATIONS = {
+  readOnlyHint: false,
+  destructiveHint: false,
+  idempotentHint: true,
+  openWorldHint: false,
+};
 const UPSTREAM_REQUEST_TIMEOUT_MS = 30_000;
 const SERVER_INFO = {
   name: "railspec-mcp",
@@ -135,11 +158,20 @@ interface AuditEntry {
   decision: GuardrailDecision;
 }
 
+interface McpToolAnnotations {
+  title?: string;
+  readOnlyHint?: boolean;
+  destructiveHint?: boolean;
+  idempotentHint?: boolean;
+  openWorldHint?: boolean;
+}
+
 interface McpToolDefinition {
   name: string;
   title?: string;
   description: string;
   inputSchema: Record<string, unknown>;
+  annotations?: McpToolAnnotations;
   _meta?: Record<string, unknown>;
 }
 
@@ -286,8 +318,12 @@ const BUILTIN_TOOLS: McpToolDefinition[] = [
         },
       },
     },
+    annotations: LOCAL_READ_ANNOTATIONS,
     _meta: {
-      ui: { resourceUri: STUDIO_APP_URI },
+      ui: {
+        resourceUri: STUDIO_APP_URI,
+        visibility: ["model", "app"],
+      },
       "ui/resourceUri": STUDIO_APP_URI,
       "com.google.antigravity/ui": {
         entrypoints: [
@@ -317,6 +353,8 @@ const BUILTIN_TOOLS: McpToolDefinition[] = [
         },
       },
     },
+    annotations: LOCAL_READ_ANNOTATIONS,
+    _meta: APP_VISIBLE_TOOL_META,
   },
   {
     name: "intent_read",
@@ -337,6 +375,8 @@ const BUILTIN_TOOLS: McpToolDefinition[] = [
         },
       },
     },
+    annotations: LOCAL_READ_ANNOTATIONS,
+    _meta: APP_VISIBLE_TOOL_META,
   },
   {
     name: "intent_write",
@@ -359,6 +399,8 @@ const BUILTIN_TOOLS: McpToolDefinition[] = [
       },
       required: ["graph"],
     },
+    annotations: LOCAL_WRITE_ANNOTATIONS,
+    _meta: APP_VISIBLE_TOOL_META,
   },
   {
     name: "intent_apply_binding",
@@ -391,6 +433,7 @@ const BUILTIN_TOOLS: McpToolDefinition[] = [
       },
       required: ["phrase", "type", "definition"],
     },
+    annotations: LOCAL_WRITE_ANNOTATIONS,
   },
   {
     name: "intent_lock_assertion",
@@ -427,6 +470,7 @@ const BUILTIN_TOOLS: McpToolDefinition[] = [
       },
       required: ["scenario", "input", "expected"],
     },
+    annotations: LOCAL_WRITE_ANNOTATIONS,
   },
   {
     name: "intent_add_invariant",
@@ -472,6 +516,7 @@ const BUILTIN_TOOLS: McpToolDefinition[] = [
       },
       required: ["rule", "on_violation"],
     },
+    annotations: LOCAL_WRITE_ANNOTATIONS,
   },
   {
     name: "intent_compile",
@@ -496,6 +541,7 @@ const BUILTIN_TOOLS: McpToolDefinition[] = [
         },
       },
     },
+    annotations: LOCAL_WRITE_ANNOTATIONS,
   },
   {
     name: "intent_check_drift",
@@ -536,6 +582,7 @@ const BUILTIN_TOOLS: McpToolDefinition[] = [
         },
       },
     },
+    annotations: LOCAL_WRITE_ANNOTATIONS,
   },
   {
     name: "guardrail_evaluate_tool_call",
@@ -561,6 +608,7 @@ const BUILTIN_TOOLS: McpToolDefinition[] = [
       },
       required: ["tool"],
     },
+    annotations: LOCAL_READ_ANNOTATIONS,
   },
   {
     name: "guardrail_list_invariants",
@@ -576,6 +624,7 @@ const BUILTIN_TOOLS: McpToolDefinition[] = [
         },
       },
     },
+    annotations: LOCAL_READ_ANNOTATIONS,
   },
   {
     name: "guardrail_reload_spec",
@@ -592,6 +641,7 @@ const BUILTIN_TOOLS: McpToolDefinition[] = [
         },
       },
     },
+    annotations: LOCAL_WRITE_ANNOTATIONS,
   },
   {
     name: "guardrail_get_audit_log",
@@ -607,6 +657,7 @@ const BUILTIN_TOOLS: McpToolDefinition[] = [
         },
       },
     },
+    annotations: LOCAL_READ_ANNOTATIONS,
   },
 ];
 
@@ -630,6 +681,21 @@ function createUninitializedWorkspaceGraph(workspaceRoot: string): IntentGraph {
     assertions: [],
     invariants: [],
   };
+}
+
+function isFilesystemRoot(dirPath: string): boolean {
+  const normalized = resolve(dirPath);
+  return dirname(normalized) === normalized;
+}
+
+function formatUninitializedWorkspaceMessage(workspaceDir: string): string {
+  if (isFilesystemRoot(workspaceDir)) {
+    return (
+      `RailSpec MCP was started without a project directory (cwd is "${workspaceDir}", common in GUI hosts like Claude Desktop). ` +
+      `Pass an explicit \`specPath: "/path/to/your/project/intent.yaml"\` (or add \`"--root", "/path/to/your/project"\` in your MCP config, or run \`npx railspec init\` inside a project folder).`
+    );
+  }
+  return `No intent.yaml is initialized in workspace "${workspaceDir}". Pass specPath or create one with intent_write / \`npx railspec init\`.`;
 }
 
 function findSpecInRoot(dir: string): string | null {
@@ -925,6 +991,7 @@ export class GuardrailMcpServer {
     params?: Record<string, unknown>
   ) => Promise<unknown>;
   private clientSupportsRoots = false;
+  private clientSupportsUiExtension = false;
   private cachedHostRoots: string[] | null = null;
 
   constructor(options: {
@@ -1450,9 +1517,7 @@ export class GuardrailMcpServer {
       };
     }
     if (!this.specPath || !existsSync(this.specPath)) {
-      throw new Error(
-        `No intent.yaml is initialized in workspace "${this.rootDir}". Pass specPath or create one with intent_write / railspec init.`
-      );
+      throw new Error(formatUninitializedWorkspaceMessage(this.rootDir));
     }
     const loaded = loadIntentSpecFile(this.specPath);
     const canonical = canonicalizePath(loaded.resolvedPath);
@@ -1624,17 +1689,39 @@ export class GuardrailMcpServer {
     try {
       switch (req.method) {
         case "initialize": {
+          const requestedVersion =
+            typeof req.params?.protocolVersion === "string"
+              ? req.params.protocolVersion
+              : undefined;
+          const negotiatedVersion =
+            requestedVersion &&
+            (SUPPORTED_PROTOCOL_VERSIONS as readonly string[]).includes(
+              requestedVersion
+            )
+              ? requestedVersion
+              : DEFAULT_PROTOCOL_VERSION;
           const clientCaps = (req.params?.capabilities ?? {}) as {
             roots?: unknown;
+            extensions?: Record<string, unknown>;
+            experimental?: Record<string, unknown>;
           };
           this.clientSupportsRoots = Boolean(clientCaps.roots);
+          this.clientSupportsUiExtension = Boolean(
+            clientCaps.extensions?.[MCP_UI_EXTENSION_ID] ??
+              clientCaps.experimental?.[MCP_UI_EXTENSION_ID]
+          );
           this.cachedHostRoots = null;
           await this.ensureUpstreamReady();
           return ok({
-            protocolVersion: PROTOCOL_VERSION,
+            protocolVersion: negotiatedVersion,
             capabilities: {
               tools: {},
               resources: {},
+              extensions: {
+                [MCP_UI_EXTENSION_ID]: {
+                  mimeTypes: [STUDIO_APP_MIME],
+                },
+              },
             },
             serverInfo: SERVER_INFO,
           });
@@ -1775,24 +1862,40 @@ export class GuardrailMcpServer {
                     content: [
                       {
                         type: "text",
-                        text: `Opened RailSpec Studio for workspace "${basename(hostWs.workspaceRoot)}" (no intent.yaml initialized yet).`,
+                        text:
+                          `Opened RailSpec Studio for workspace "${basename(hostWs.workspaceRoot)}" (no intent.yaml initialized yet).` +
+                          (!this.clientSupportsUiExtension
+                            ? " If your host does not render inline MCP Apps (e.g. Claude Code CLI or Codex), run `railspec studio` in your terminal to open the live-synced RailSpec Studio side-by-side."
+                            : ""),
                       },
                     ],
                     structuredContent: uninit,
+                    _meta: {
+                      ui: { resourceUri: STUDIO_APP_URI },
+                      "ui/resourceUri": STUDIO_APP_URI,
+                    },
                   });
                 }
               }
             }
             const state = this.getStudioState(this.specPath);
             let stateMutated = false;
+            const pushWarnings: string[] = [];
             if (Array.isArray(rawArgs.issues)) {
               const rawText = this.graph.intent?.raw ?? "";
               const nextIssues: AmbiguityIssue[] = [];
+              let droppedIssues = 0;
               for (const item of rawArgs.issues) {
                 const parsed = AmbiguityIssueSchema.safeParse(item);
-                if (!parsed.success) continue;
+                if (!parsed.success) {
+                  droppedIssues += 1;
+                  continue;
+                }
                 const start = rawText.indexOf(parsed.data.phrase);
-                if (start === -1) continue;
+                if (start === -1) {
+                  droppedIssues += 1;
+                  continue;
+                }
                 const sortedSuggestions = [...parsed.data.suggestions].sort(
                   (a, b) => {
                     const aRec =
@@ -1809,27 +1912,48 @@ export class GuardrailMcpServer {
                   end: start + parsed.data.phrase.length,
                 });
               }
+              if (droppedIssues > 0) {
+                pushWarnings.push(
+                  `Skipped ${droppedIssues} invalid issue(s) (each requires phrase found in intent.raw, reason, and suggestions[{label, type, definition}]).`
+                );
+              }
               state.pushedIssues = nextIssues;
               stateMutated = true;
             }
             if (Array.isArray(rawArgs.counterexamples)) {
               const nextCases: CounterexampleCase[] = [];
+              let droppedCases = 0;
               for (const item of rawArgs.counterexamples) {
                 const parsed = CounterexampleCaseSchema.safeParse(item);
                 if (parsed.success) {
                   nextCases.push(parsed.data);
+                } else {
+                  droppedCases += 1;
                 }
+              }
+              if (droppedCases > 0) {
+                pushWarnings.push(
+                  `Skipped ${droppedCases} invalid counterexample(s) (each requires id, scenario, question, input, and options[{label, expected}]).`
+                );
               }
               state.pushedCounterexamples = nextCases;
               stateMutated = true;
             }
             if (Array.isArray(rawArgs.suggestedInvariants)) {
               const nextInvariants: SuggestedInvariant[] = [];
+              let droppedInvariants = 0;
               for (const item of rawArgs.suggestedInvariants) {
                 const parsed = SuggestedInvariantSchema.safeParse(item);
                 if (parsed.success) {
                   nextInvariants.push(parsed.data);
+                } else {
+                  droppedInvariants += 1;
                 }
+              }
+              if (droppedInvariants > 0) {
+                pushWarnings.push(
+                  `Skipped ${droppedInvariants} invalid suggestedInvariant(s) (each requires label, rule, and on_violation).`
+                );
               }
               state.pushedInvariants = nextInvariants;
               stateMutated = true;
@@ -1852,10 +1976,21 @@ export class GuardrailMcpServer {
               content: [
                 {
                   type: "text",
-                  text: `Opened RailSpec Studio for "${this.graph.id}" (${this.graph.bindings.length} bindings, ${this.graph.assertions.length} assertions, ${this.graph.invariants.length} invariants).`,
+                  text:
+                    `Opened RailSpec Studio for "${this.graph.id}" (${this.graph.bindings.length} bindings, ${this.graph.assertions.length} assertions, ${this.graph.invariants.length} invariants).` +
+                    (pushWarnings.length > 0
+                      ? ` Warning: ${pushWarnings.join(" ")}`
+                      : "") +
+                    (!this.clientSupportsUiExtension
+                      ? " If your host does not render inline MCP Apps (e.g. Claude Code CLI or Codex), run `railspec studio` in your terminal to open the live-synced RailSpec Studio side-by-side."
+                      : ""),
                 },
               ],
               structuredContent: structured,
+              _meta: {
+                ui: { resourceUri: STUDIO_APP_URI },
+                "ui/resourceUri": STUDIO_APP_URI,
+              },
             });
           }
 
@@ -1988,7 +2123,9 @@ export class GuardrailMcpServer {
                   structuredContent: structured,
                 });
               }
-              const msg = `No intent.yaml is initialized in workspace "${hostWs.workspaceRoot}". Pass specPath or create one with intent_write / \`railspec init\`.`;
+              const msg = formatUninitializedWorkspaceMessage(
+                hostWs.workspaceRoot
+              );
               return ok({
                 content: [{ type: "text", text: msg }],
                 structuredContent: {
@@ -2000,7 +2137,7 @@ export class GuardrailMcpServer {
               });
             }
             if (!this.specPath || !existsSync(this.specPath)) {
-              const msg = `No intent.yaml is initialized in workspace "${this.rootDir}". Pass specPath or create one with intent_write / \`railspec init\`.`;
+              const msg = formatUninitializedWorkspaceMessage(this.rootDir);
               return ok({
                 content: [{ type: "text", text: msg }],
                 structuredContent: {
@@ -2062,12 +2199,11 @@ export class GuardrailMcpServer {
             const target = this.resolveTargetSpec(rawArgs.specPath);
             const start = Math.max(0, (target.graph.intent?.raw ?? "").indexOf(phrase));
             const end = start + phrase.length;
-            const existing = target.graph.bindings.find(
+            const existingIdx = target.graph.bindings.findIndex(
               (b) => b.phrase === phrase
             );
-            const filtered = target.graph.bindings.filter(
-              (b) => b.phrase !== phrase
-            );
+            const existing =
+              existingIdx >= 0 ? target.graph.bindings[existingIdx] : undefined;
             const nextNum =
               target.graph.bindings.reduce((max, b) => {
                 const m = b.id.match(/^bind-(\d+)$/);
@@ -2086,9 +2222,15 @@ export class GuardrailMcpServer {
                   : undefined,
               definition,
             };
+            const nextBindings =
+              existingIdx >= 0
+                ? target.graph.bindings.map((b, i) =>
+                    i === existingIdx ? nextBinding : b
+                  )
+                : [...target.graph.bindings, nextBinding];
             const nextGraph: IntentGraph = {
               ...target.graph,
-              bindings: [...filtered, nextBinding],
+              bindings: nextBindings,
             };
             this.saveGraph(nextGraph, target.specPath);
             const structured = this.studioPayload("p1");
@@ -2364,7 +2506,7 @@ export class GuardrailMcpServer {
               ],
             };
             return ok({
-              isError: report.errorCount > 0,
+              isError: false,
               content: [
                 {
                   type: "text",
@@ -2392,7 +2534,7 @@ export class GuardrailMcpServer {
             const decision = engine.evaluate({ tool: targetTool, payload });
             this.recordAudit("direct", targetTool, payload, decision);
             return ok({
-              isError: !decision.allowed,
+              isError: false,
               content: [
                 {
                   type: "text",
@@ -2414,7 +2556,7 @@ export class GuardrailMcpServer {
                 version: "0.1",
                 intent: "",
                 invariants: [],
-                message: `No intent.yaml is initialized in workspace "${this.rootDir}".`,
+                message: formatUninitializedWorkspaceMessage(this.rootDir),
               };
               return ok({
                 content: [{ type: "text", text: JSON.stringify(info, null, 2) }],

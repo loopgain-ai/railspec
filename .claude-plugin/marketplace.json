@@ -1,0 +1,24 @@
+{
+  "name": "railspec",
+  "owner": {
+    "name": "LoopGain Technologies Inc.",
+    "url": "https://railspec.dev"
+  },
+  "plugins": [
+    {
+      "name": "railspec",
+      "displayName": "RailSpec",
+      "version": "0.1.1",
+      "description": "Executable Intent Studio & deterministic MCP guardrails backed by intent.yaml: typed NL bindings, edge-case tests, PreToolUse guardrails, interactive MCP App Studio, and contract drift checks.",
+      "author": {
+        "name": "LoopGain Technologies Inc.",
+        "url": "https://railspec.dev"
+      },
+      "homepage": "https://railspec.dev",
+      "repository": "https://github.com/loopgain-ai/railspec",
+      "license": "Apache-2.0",
+      "category": "development",
+      "source": "./"
+    }
+  ]
+}
