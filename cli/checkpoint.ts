@@ -18,6 +18,14 @@ export interface ShadowCheckpointResult {
   deltaDiffText: string;
 }
 
+export interface RestoreCheckpointResult {
+  restored: boolean;
+  ref: string;
+  error?: string;
+}
+
+const SHADOW_REF_PREFIX = "refs/railspec/snapshots/";
+
 function runGit(
   args: string[],
   cwd: string,
@@ -188,4 +196,59 @@ export function captureShadowCheckpoint(options: {
   } finally {
     rmSync(tempDir, { recursive: true, force: true });
   }
+}
+
+/**
+ * Deterministically restores the working tree to a previously captured RailSpec
+ * shadow ref (`refs/railspec/snapshots/<session>/iter-<N>`).
+ * Refuses any ref outside `refs/railspec/snapshots/` and preserves gitignored
+ * paths such as `.railspec/` and `node_modules/`.
+ */
+export function restoreShadowCheckpoint(
+  repoRoot: string,
+  ref: string
+): RestoreCheckpointResult {
+  const trimmedRef = ref.trim();
+  if (!trimmedRef.startsWith(SHADOW_REF_PREFIX) || trimmedRef.includes("..")) {
+    return {
+      restored: false,
+      ref: trimmedRef,
+      error: `Refusing to restore non-RailSpec ref "${trimmedRef}". Expected prefix "${SHADOW_REF_PREFIX}".`,
+    };
+  }
+
+  const gitRoot = resolveGitRoot(repoRoot);
+  if (!gitRoot) {
+    return {
+      restored: false,
+      ref: trimmedRef,
+      error: `Not inside a git repository: ${repoRoot}`,
+    };
+  }
+
+  const verifyRes = runGit(
+    ["rev-parse", "--verify", "--quiet", trimmedRef],
+    gitRoot
+  );
+  if (!verifyRes.ok) {
+    return {
+      restored: false,
+      ref: trimmedRef,
+      error: `Shadow ref not found: ${trimmedRef}`,
+    };
+  }
+
+  const restoreRes = runGit(["read-tree", "--reset", "-u", trimmedRef], gitRoot);
+  if (!restoreRes.ok) {
+    return {
+      restored: false,
+      ref: trimmedRef,
+      error: `git read-tree --reset -u failed: ${restoreRes.stderr.trim() || "unknown error"}`,
+    };
+  }
+
+  return {
+    restored: true,
+    ref: trimmedRef,
+  };
 }

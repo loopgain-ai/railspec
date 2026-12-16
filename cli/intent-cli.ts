@@ -34,7 +34,14 @@ import {
 } from "../src/runtime/guardrail";
 import { runWorkspaceDiffGate } from "./git-diff-gate";
 import { runVerification } from "./verifier";
+import { restoreShadowCheckpoint } from "./checkpoint";
 import {
+  invokeLoopGainController,
+  resolveLoopGainCommand,
+  resolveLoopGainMode,
+} from "./loopgain-client";
+import {
+  type ControlDecision,
   type ResetReason,
   type VerificationScope,
 } from "../src/ir/contract";
@@ -563,9 +570,10 @@ Usage:
   railspec compile [--spec intent.yaml] [--format yaml|md|vitest|pytest] [--out <file>]
   railspec drift [--spec intent.yaml] [--all] [--base <git-ref|file>] [--strict] [--tests <file>] [--schema <file>] [--fix] [--report [file]]
   railspec diff-gate [--spec intent.yaml] [--base <git-ref>] [--tests <file>] [--json]
-  railspec verify [--spec intent.yaml] [--scope full_suite|file_slice] [--tests <file>] [--build-cmd <cmd>] [--test-cmd <cmd>] [--session <id>] [--episode <id>] [--new-episode] [--reset-reason <reason>] [--timeout-ms <ms>] [--no-checkpoint] [--json]
+  railspec verify [--spec intent.yaml] [--scope full_suite|file_slice] [--tests <file>] [--build-cmd <cmd>] [--test-cmd <cmd>] [--session <id>] [--episode <id>] [--new-episode] [--reset-reason <reason>] [--timeout-ms <ms>] [--no-checkpoint] [--loopgain-cmd <cmd>] [--mode off|shadow|enforce] [--scalar-mode deduped_root_sum|raw_sum|tiered_weighted] [--json]
+  railspec rollback --ref <refs/railspec/snapshots/...> [--spec intent.yaml] [--json]
   railspec guard [--spec intent.yaml] --tool <name> [--payload '<json>']
-  railspec hook [--spec intent.yaml] [--format auto|antigravity|claude|raw]
+  railspec hook [--spec intent.yaml] [--format auto|antigravity|claude|raw] [--mode off|shadow|enforce] [--loopgain-cmd <cmd>]
   railspec audit <tail|preview|flush> [--limit 20] [--endpoint https://...]
   railspec waiver <list|revoke <waiver-id>>
   railspec mcp [--spec intent.yaml] [--root <dir>] [--enforce-only] [-- <upstream-mcp-cmd> ...]
@@ -1660,8 +1668,76 @@ async function main() {
         });
 
         const { packet } = result;
+        const loopgainCmd = resolveLoopGainCommand(
+          typeof flags["loopgain-cmd"] === "string"
+            ? flags["loopgain-cmd"]
+            : undefined
+        );
+        const loopgainMode = resolveLoopGainMode(
+          typeof flags.mode === "string"
+            ? flags.mode
+            : loopgainCmd
+              ? "shadow"
+              : "off"
+        );
+        const scalarModeRaw =
+          typeof flags["scalar-mode"] === "string"
+            ? flags["scalar-mode"].trim()
+            : "deduped_root_sum";
+        const scalarMode =
+          scalarModeRaw === "raw_sum" ||
+          scalarModeRaw === "tiered_weighted" ||
+          scalarModeRaw === "deduped_root_sum"
+            ? scalarModeRaw
+            : "deduped_root_sum";
+
+        let controlDecision: ControlDecision | undefined;
+        let controllerError: string | undefined;
+        let rollbackResult: ReturnType<typeof restoreShadowCheckpoint> | undefined;
+
+        if (loopgainCmd && loopgainMode !== "off") {
+          const invokeRes = invokeLoopGainController({
+            command: loopgainCmd,
+            episodeLogPath: result.episodeLogPath,
+            packet,
+            cwd: dirname(specPath),
+            scalarMode,
+          });
+          if (invokeRes.available && invokeRes.decision) {
+            controlDecision = invokeRes.decision;
+            if (
+              loopgainMode === "enforce" &&
+              controlDecision.action === "rollback_and_escalate_gate2" &&
+              controlDecision.rollback_target?.checkpoint.ref
+            ) {
+              rollbackResult = restoreShadowCheckpoint(
+                dirname(specPath),
+                controlDecision.rollback_target.checkpoint.ref
+              );
+            }
+          } else {
+            controllerError = invokeRes.error;
+          }
+        }
+
         if (flags.json === true) {
-          console.log(JSON.stringify(packet, null, 2));
+          if (loopgainCmd && loopgainMode !== "off") {
+            console.log(
+              JSON.stringify(
+                {
+                  mode: loopgainMode,
+                  packet,
+                  ...(controlDecision ? { decision: controlDecision } : {}),
+                  ...(rollbackResult ? { rollback: rollbackResult } : {}),
+                  ...(controllerError ? { controller_error: controllerError } : {}),
+                },
+                null,
+                2
+              )
+            );
+          } else {
+            console.log(JSON.stringify(packet, null, 2));
+          }
         } else {
           const totalErrs =
             packet.error_signal.tiers.build_type.raw_count +
@@ -1673,6 +1749,16 @@ async function main() {
               `  Episode:   ${packet.episode_id} (iter ${packet.iteration}, scope=${packet.verification_scope}, target_eligible=${packet.target_eligible})`,
               `  Status:    verifier=${packet.verifier_status}, integrity=${packet.integrity.passed ? "admit" : packet.integrity.action}`,
               `  Errors:    build_type=${packet.error_signal.tiers.build_type.raw_count}, assertions=${packet.error_signal.tiers.assertions.raw_count}/${packet.error_signal.tiers.assertions.total}, drift=${packet.error_signal.tiers.drift.raw_count} (total=${totalErrs})`,
+              ...(controlDecision
+                ? [
+                    `  LoopGain:  mode=${loopgainMode}, state=${controlDecision.state}, action=${controlDecision.action}`,
+                  ]
+                : []),
+              ...(rollbackResult
+                ? [
+                    `  Rollback:  restored=${rollbackResult.restored} (${rollbackResult.ref})`,
+                  ]
+                : []),
               `  Logged:    ${result.episodeLogPath} (${packet.telemetry?.verifier_duration_ms ?? 0}ms)`,
             ].join("\n")
           );
@@ -1685,6 +1771,30 @@ async function main() {
           packet.error_signal.tiers.assertions.raw_count === 0 &&
           packet.error_signal.tiers.drift.raw_count === 0;
         process.exit(cleanPass ? 0 : 2);
+      }
+
+      case "rollback": {
+        const { flags } = parseFlags(rest);
+        const ref = typeof flags.ref === "string" ? flags.ref.trim() : "";
+        if (!ref) {
+          throw new Error(
+            "Provide --ref refs/railspec/snapshots/<session>/iter-<N>."
+          );
+        }
+        const specPath =
+          typeof flags.spec === "string"
+            ? resolve(flags.spec)
+            : resolve(process.cwd(), "intent.yaml");
+        const repoRoot = existsSync(specPath) ? dirname(specPath) : process.cwd();
+        const restored = restoreShadowCheckpoint(repoRoot, ref);
+        if (flags.json === true) {
+          console.log(JSON.stringify(restored, null, 2));
+        } else if (restored.restored) {
+          console.log(`Restored workspace to RailSpec shadow checkpoint: ${restored.ref}`);
+        } else {
+          console.error(`Rollback failed: ${restored.error}`);
+        }
+        process.exit(restored.restored ? 0 : 2);
       }
 
       case "guard": {
@@ -1781,7 +1891,156 @@ async function main() {
           );
         }
 
-        // Non-PreToolUse lifecycle events (SessionStart, PreInvocation, PostToolUse, etc.)
+        // Handle PostToolUse / Stop live LoopGain runtime seam (opt-in via --mode shadow|enforce or RAILSPEC_LOOPGAIN_MODE)
+        const isPostToolUse =
+          hookEventName === "PostToolUse" || hookEventName === "post_tool_use";
+        const isStopEvent =
+          hookEventName === "Stop" || hookEventName === "stop";
+
+        if (isPostToolUse || isStopEvent) {
+          const loopgainMode = resolveLoopGainMode(
+            typeof flags.mode === "string" ? flags.mode : undefined
+          );
+          if (loopgainMode === "off") {
+            process.stdout.write("{}\n");
+            process.exit(0);
+          }
+
+          const event = normalizeHookInput(rawJson, forcedFormat);
+
+          // In PostToolUse, skip read-only tools so file reads never trigger verification
+          if (isPostToolUse) {
+            const category = normalizeToolCategory(event.tool);
+            if (category !== "file_write" && category !== "shell") {
+              process.stdout.write("{}\n");
+              process.exit(0);
+            }
+          }
+
+          const explicitSpec =
+            typeof flags.spec === "string"
+              ? flags.spec
+              : process.env.RAILSPEC_SPEC_PATH || process.env.INTENT_SPEC_PATH;
+          const specPath = explicitSpec || findSpecInDirectories(event.searchDirs);
+
+          if (!specPath || !existsSync(specPath)) {
+            process.stdout.write("{}\n");
+            process.exit(0);
+          }
+
+          const scopeFlag =
+            typeof flags.scope === "string" &&
+            (flags.scope === "full_suite" || flags.scope === "file_slice")
+              ? (flags.scope as VerificationScope)
+              : isStopEvent
+                ? "full_suite"
+                : "file_slice";
+
+          const sessionFromHost =
+            typeof rawJson.session_id === "string" && rawJson.session_id.trim()
+              ? rawJson.session_id.trim()
+              : typeof rawJson.sessionId === "string" && rawJson.sessionId.trim()
+                ? rawJson.sessionId.trim()
+                : undefined;
+
+          const verifyRes = runVerification({
+            specPath,
+            scope: scopeFlag,
+            sessionId:
+              typeof flags.session === "string" ? flags.session : sessionFromHost,
+            buildCmd:
+              typeof flags["build-cmd"] === "string"
+                ? flags["build-cmd"]
+                : process.env.RAILSPEC_BUILD_CMD || undefined,
+            testCmd:
+              typeof flags["test-cmd"] === "string"
+                ? flags["test-cmd"]
+                : process.env.RAILSPEC_TEST_CMD || undefined,
+            timeoutMs:
+              typeof flags["timeout-ms"] === "string" &&
+              /^\d+$/.test(flags["timeout-ms"])
+                ? Number(flags["timeout-ms"])
+                : undefined,
+          });
+
+          const loopgainCmd = resolveLoopGainCommand(
+            typeof flags["loopgain-cmd"] === "string"
+              ? flags["loopgain-cmd"]
+              : undefined
+          );
+          let decision: ControlDecision | undefined;
+          if (loopgainCmd) {
+            const invokeRes = invokeLoopGainController({
+              command: loopgainCmd,
+              episodeLogPath: verifyRes.episodeLogPath,
+              packet: verifyRes.packet,
+              cwd: dirname(specPath),
+            });
+            if (invokeRes.available && invokeRes.decision) {
+              decision = invokeRes.decision;
+            }
+          }
+
+          // Shadow mode: log VerificationPacket + ControlDecision without interrupting the agent
+          if (loopgainMode === "shadow" || !decision) {
+            process.stdout.write("{}\n");
+            process.exit(0);
+          }
+
+          // Enforce mode: act on ControlDecision
+          if (decision.action === "continue" || decision.action === "complete") {
+            process.stdout.write("{}\n");
+            process.exit(0);
+          }
+
+          let rollbackNote = "";
+          if (
+            decision.action === "rollback_and_escalate_gate2" &&
+            decision.rollback_target?.checkpoint.ref
+          ) {
+            const rb = restoreShadowCheckpoint(
+              dirname(specPath),
+              decision.rollback_target.checkpoint.ref
+            );
+            rollbackNote = rb.restored
+              ? ` Rolled back workspace to best checkpoint ${rb.ref} (iter ${decision.rollback_target.iteration}, error=${decision.rollback_target.best_error}).`
+              : ` Rollback to ${decision.rollback_target.checkpoint.ref} failed: ${rb.error}.`;
+          }
+
+          const gateLabel =
+            decision.action === "escalate_gate3"
+              ? "[GATE 3 — INTEGRITY VIOLATION]"
+              : decision.action === "retry_or_escalate"
+                ? "[VERIFIER ERROR]"
+                : "[GATE 2 — LOOPGAIN HALT]";
+
+          const violationSummary =
+            decision.action === "escalate_gate3" &&
+            verifyRes.packet.integrity.violations.length > 0
+              ? ` Violations: ${verifyRes.packet.integrity.violations.map((v) => `${v.kind}(${v.file})`).join(", ")}.`
+              : "";
+
+          const reason = `${gateLabel} state=${decision.state}, action=${decision.action}, error=${decision.metrics.current_error}.${rollbackNote}${violationSummary}`;
+
+          if (event.format === "claude") {
+            process.stdout.write(
+              `${JSON.stringify({ decision: "block", reason })}\n`
+            );
+            process.exit(0);
+          }
+          if (event.format === "antigravity") {
+            process.stdout.write(
+              `${JSON.stringify({ decision: "force_ask", reason })}\n`
+            );
+            process.exit(0);
+          }
+          process.stdout.write(
+            `${JSON.stringify({ decision, reason, packet: verifyRes.packet })}\n`
+          );
+          process.exit(2);
+        }
+
+        // Other non-PreToolUse lifecycle events (SessionStart, PreInvocation, etc.)
         // only sync active workspace context for RailSpec Studio and return empty JSON cleanly.
         if (
           hookEventName &&
