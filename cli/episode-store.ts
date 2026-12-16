@@ -74,35 +74,55 @@ export function episodeLogFilePath(repoRoot: string, episodeId: string): string 
   return join(repoRoot, ".railspec", "episodes", `${safeId}.jsonl`);
 }
 
-export function readEpisodeState(repoRoot: string): EpisodeState | null {
+export interface EpisodeStateFile extends EpisodeState {
+  by_spec?: Record<string, EpisodeState>;
+}
+
+export function readEpisodeState(
+  repoRoot: string,
+  specPath?: string
+): EpisodeState | null {
   const path = episodeStatePath(repoRoot);
   if (!existsSync(path)) return null;
   try {
-    const parsed = JSON.parse(readFileSync(path, "utf8")) as Partial<EpisodeState>;
+    const parsed = JSON.parse(
+      readFileSync(path, "utf8")
+    ) as Partial<EpisodeStateFile>;
+    const candidate =
+      specPath &&
+      parsed?.by_spec &&
+      typeof parsed.by_spec === "object" &&
+      parsed.by_spec[specPath]
+        ? parsed.by_spec[specPath]
+        : !specPath || parsed?.spec_path === specPath
+          ? parsed
+          : null;
     if (
-      parsed &&
-      typeof parsed.session_id === "string" &&
-      typeof parsed.episode_id === "string" &&
-      typeof parsed.spec_path === "string" &&
-      typeof parsed.spec_sha256 === "string" &&
-      typeof parsed.iteration === "number"
+      candidate &&
+      typeof candidate.session_id === "string" &&
+      typeof candidate.episode_id === "string" &&
+      typeof candidate.spec_path === "string" &&
+      typeof candidate.spec_sha256 === "string" &&
+      typeof candidate.iteration === "number"
     ) {
       return {
         version: 1,
-        session_id: parsed.session_id,
-        episode_id: parsed.episode_id,
-        spec_path: parsed.spec_path,
-        spec_sha256: parsed.spec_sha256,
-        iteration: parsed.iteration,
+        session_id: candidate.session_id,
+        episode_id: candidate.episode_id,
+        spec_path: candidate.spec_path,
+        spec_sha256: candidate.spec_sha256,
+        iteration: candidate.iteration,
         baseline_ref:
-          typeof parsed.baseline_ref === "string" ? parsed.baseline_ref : null,
+          typeof candidate.baseline_ref === "string"
+            ? candidate.baseline_ref
+            : null,
         last_checkpoint_ref:
-          typeof parsed.last_checkpoint_ref === "string"
-            ? parsed.last_checkpoint_ref
+          typeof candidate.last_checkpoint_ref === "string"
+            ? candidate.last_checkpoint_ref
             : null,
         updated_at:
-          typeof parsed.updated_at === "string"
-            ? parsed.updated_at
+          typeof candidate.updated_at === "string"
+            ? candidate.updated_at
             : new Date().toISOString(),
       };
     }
@@ -116,9 +136,11 @@ export function readEpisodeState(repoRoot: string): EpisodeState | null {
  * Advances or rotates the active episode according to Hard Seam Invariant #4:
  * a new task, explicit `--new-episode`, or changed `spec.sha256` starts a fresh
  * `episode_id` at `iteration = 1` with `reset_reason`.
+ * Episodes are scoped per `spec_path` so root `intent.yaml` and feature specs
+ * (`specs/*.intent.yaml`) maintain independent trajectories.
  */
 export function advanceEpisode(options: AdvanceEpisodeOptions): AdvancedEpisode {
-  const existing = readEpisodeState(options.repoRoot);
+  const existing = readEpisodeState(options.repoRoot, options.specPath);
 
   const sessionId =
     options.sessionId?.trim() ||
@@ -175,11 +197,30 @@ export function persistEpisodeResult(
   const episodesDir = join(railspecDir, "episodes");
   mkdirSync(episodesDir, { recursive: true });
 
-  writeFileSync(
-    episodeStatePath(repoRoot),
-    `${JSON.stringify(state, null, 2)}\n`,
-    "utf8"
-  );
+  let existingBySpec: Record<string, EpisodeState> = {};
+  const statePath = episodeStatePath(repoRoot);
+  if (existsSync(statePath)) {
+    try {
+      const prev = JSON.parse(
+        readFileSync(statePath, "utf8")
+      ) as Partial<EpisodeStateFile>;
+      if (prev?.by_spec && typeof prev.by_spec === "object") {
+        existingBySpec = { ...prev.by_spec };
+      } else if (typeof prev?.spec_path === "string" && typeof prev?.episode_id === "string") {
+        existingBySpec[prev.spec_path] = prev as EpisodeState;
+      }
+    } catch {
+      existingBySpec = {};
+    }
+  }
+  existingBySpec[state.spec_path] = state;
+
+  const nextFile: EpisodeStateFile = {
+    ...state,
+    by_spec: existingBySpec,
+  };
+
+  writeFileSync(statePath, `${JSON.stringify(nextFile, null, 2)}\n`, "utf8");
 
   const logPath = episodeLogFilePath(repoRoot, packet.episode_id);
   appendFileSync(logPath, `${JSON.stringify(packet)}\n`, "utf8");

@@ -1,4 +1,10 @@
-import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import {
+  existsSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  statSync,
+} from "node:fs";
 import { dirname, join, relative, resolve, sep } from "node:path";
 import { spawnSync } from "node:child_process";
 import { type IntentGraph } from "../src/ir/schema";
@@ -360,7 +366,14 @@ export function runVerification(options: VerifyOptions): VerifyRunResult {
       : DEFAULT_TIMEOUT_MS;
   const scope: VerificationScope = options.scope ?? "full_suite";
 
-  const resolvedSpecPath = resolve(options.specPath);
+  const resolvedSpecPath = (() => {
+    const abs = resolve(options.specPath);
+    try {
+      return realpathSync(abs);
+    } catch {
+      return abs;
+    }
+  })();
   const specRawBytes = readFileSync(resolvedSpecPath, "utf8");
   const specSha256 = sha256Hex(specRawBytes);
   const resolved = resolveSpecFromDisk(resolvedSpecPath);
@@ -368,7 +381,14 @@ export function runVerification(options: VerifyOptions): VerifyRunResult {
 
   const specDir = dirname(resolvedSpecPath);
   const gitRoot = resolveGitRoot(options.repoRoot ?? specDir);
-  const repoRoot = gitRoot ?? resolve(options.repoRoot ?? specDir);
+  const repoRootRaw = gitRoot ?? resolve(options.repoRoot ?? specDir);
+  const repoRoot = (() => {
+    try {
+      return realpathSync(repoRootRaw);
+    } catch {
+      return repoRootRaw;
+    }
+  })();
   const specRelPath = normalizeRepoPath(relative(repoRoot, resolvedSpecPath));
 
   const currentHeadRef = gitRoot ? resolveGitHead(gitRoot) : null;

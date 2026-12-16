@@ -429,6 +429,61 @@ test("CLI `railspec verify --json` emits validated packets, shadow checkpoints, 
     assert.equal(pkt5.iteration, 1);
     assert.equal(pkt5.reset_reason, "spec_changed");
     assert.notEqual(pkt5.spec.sha256, pkt1.spec.sha256);
+
+    // 6. Per-spec episode isolation: verifying a feature spec maintains an independent episode & iteration counter
+    mkdirSync(join(tmpDir, "specs"), { recursive: true });
+    const featSpecPath = join(tmpDir, "specs", "feature.intent.yaml");
+    writeFileSync(
+      featSpecPath,
+      [
+        "version: '0.1'",
+        "id: feature-check",
+        "intent:",
+        "  raw: 'Check feature spec isolation.'",
+        "bindings: []",
+        "assertions: []",
+        "invariants: []",
+        "",
+      ].join("\n"),
+      "utf8"
+    );
+    const featRun = spawnSync(
+      process.execPath,
+      [
+        "dist-mcp/intent-cli.mjs",
+        "verify",
+        "--spec",
+        featSpecPath,
+        "--json",
+      ],
+      { encoding: "utf8" }
+    );
+    assert.equal(featRun.status, 0, featRun.stderr || featRun.stdout);
+    const featPkt = VerificationPacketSchema.parse(JSON.parse(featRun.stdout));
+    assert.equal(featPkt.spec.path, "specs/feature.intent.yaml");
+    assert.equal(featPkt.iteration, 1);
+    assert.notEqual(featPkt.episode_id, pkt5.episode_id);
+
+    // Root spec continues at iter 2 without being reset by the feature spec run
+    const rootRunNext = spawnSync(
+      process.execPath,
+      [
+        "dist-mcp/intent-cli.mjs",
+        "verify",
+        "--spec",
+        specPath,
+        "--test-cmd",
+        passCmd,
+        "--json",
+      ],
+      { encoding: "utf8" }
+    );
+    assert.equal(rootRunNext.status, 0);
+    const rootPktNext = VerificationPacketSchema.parse(
+      JSON.parse(rootRunNext.stdout)
+    );
+    assert.equal(rootPktNext.episode_id, pkt5.episode_id);
+    assert.equal(rootPktNext.iteration, 2);
   } finally {
     rmSync(tmpDir, { recursive: true, force: true });
   }
