@@ -1692,6 +1692,30 @@ export function LandingPage({ onOpenStudio }: LandingPageProps) {
                   a: "RailSpec evaluates invariants[] in pure TypeScript with no eval and no LLM in the loop. It supports conditional rules (when), token-aware shell command rules (such as command !invokes 'git push --force' without false positives on grep or commit messages), bounded regex matching, and portable tool scopes via an MCP server, transparent upstream MCP proxy, or PreToolUse agent hooks.",
                 },
                 {
+                  q: "What is the difference between a repo-wide intent.yaml and a per-feature specs/<feature>.intent.yaml?",
+                  a: "Your root intent.yaml holds repo-wide coding guardrails (such as blocking destructive shell commands, .env writes, or force pushes) that PreToolUse hooks enforce automatically on every agent tool call across the repository. Per-feature specs under specs/<feature>.intent.yaml keep each feature's intent, schema bindings, entrypoint, and edge-case assertions compact and human-auditable instead of growing one giant file—and they continue protecting that feature during future work through compiled assertion tests and railspec drift --all in tests and CI. If a feature introduces a guardrail you want enforced globally on every tool call, add it to root intent.yaml or pull it in via extends.",
+                },
+                {
+                  q: "How is RailSpec different from AGENTS.md, CLAUDE.md, or .cursorrules?",
+                  a: "Prompt instruction files are advisory—models can forget, misinterpret, or ignore them as context grows. RailSpec's intent.yaml is a Zod-validated executable contract: it compiles locked edge cases into runnable Vitest or pytest suites, enforces deterministic PreToolUse guardrails outside the LLM, and verifies spec-to-code drift in CI.",
+                },
+                {
+                  q: "Do I have to run RailSpec commands manually, or does it enforce things automatically?",
+                  a: "Once installed, PreToolUse hooks run automatically (<5ms) on every tool call to block or require approval for violations of your root intent.yaml and direct edits to @railspec-generated assertion files. Drift checks run automatically via your agent's MCP workflow after code changes and in CI via railspec drift --all.",
+                },
+                {
+                  q: "How does RailSpec stop an AI agent from cheating by editing or skipping tests?",
+                  a: "Compiled Vitest and pytest suites include a @railspec-generated provenance header with an assertion SHA-256 hash. PreToolUse hooks block direct edits to those generated test files, and railspec diff-gate inspects diffs to reject .skip(), @ts-ignore, # type: ignore, entrypoint mocking, or weakened intent.yaml invariants.",
+                },
+                {
+                  q: "What is contract drift and how does RailSpec catch it?",
+                  a: "Contract drift happens when code, tests, or schemas evolve out of sync with your spec. RailSpec's Tier 1 drift engine deterministically catches stale binding offsets, renamed file#symbol references, unparseable invariants, missing locked assertion IDs in test files, and weakened PR guardrails (railspec drift --base main), paired with a Tier 2 semantic review checklist.",
+                },
+                {
+                  q: "Can teams share baseline guardrails across multiple repositories?",
+                  a: "Yes. You can author reusable kind: pack specs and include them in any repo via extends:. RailSpec resolves pack inheritance deterministically, locks pack digests offline in intent.lock.yaml, and flags any baseline override (overrides[] with mandatory reasons) during drift checks and PR reviews.",
+                },
+                {
                   q: "How do I install RailSpec and wire it into my project?",
                   a: "RailSpec requires Node.js 20 or later and is live on npm as railspec. Run npx railspec init to create an intent.yaml spec, npx railspec compile --format vitest (or pytest) to generate tests, or npx railspec setup antigravity|claude|codex|cursor to connect your AI coding agent.",
                 },

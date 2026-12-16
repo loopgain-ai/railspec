@@ -1,0 +1,113 @@
+version: '0.1'
+id: railspec-verify-runner
+intent:
+  raw: >-
+    Emit validated VerificationPacket JSONL traces with git shadow checkpoints, normalized root
+    signatures, and strict target eligibility.
+  entrypoint:
+    module: ./cli/verifier
+    function: runVerification
+bindings:
+  - id: bind-1
+    phrase: VerificationPacket JSONL traces
+    start: 15
+    end: 46
+    type: entity
+    schema_ref: src/ir/contract.ts#VerificationPacketSchema
+    definition: >-
+      Zod-validated railspec.loopgain.v0.1 packets appended to .railspec/episodes/<episode_id>.jsonl
+      with 64-char spec.sha256, monotonic iteration, and telemetry.verifier_duration_ms.
+  - id: bind-2
+    phrase: git shadow checkpoints
+    start: 52
+    end: 74
+    type: action
+    schema_ref: cli/checkpoint.ts#captureShadowCheckpoint
+    definition: >-
+      Non-destructive refs/railspec/snapshots/<session>/iter-<N> commits created via an isolated
+      temporary GIT_INDEX_FILE, reporting delta files_changed since iter-(N-1).
+  - id: bind-3
+    phrase: normalized root signatures
+    start: 76
+    end: 102
+    type: custom
+    schema_ref: src/engine/signatures.ts#clusterAssertionFailures
+    definition: >-
+      Deterministic failure clustering across build_type (ts_err_*), assertions (assert_err_*), and
+      error-only drift (drift_err_*) with fanout_count and affected_assertions[].
+  - id: bind-4
+    phrase: strict target eligibility
+    start: 108
+    end: 133
+    type: custom
+    schema_ref: cli/verifier.ts#runVerification
+    definition: >-
+      target_eligible is true only when verification_scope is full_suite, verifier_status is ok, and
+      both assertions and drift ran cleanly; timeouts/crashes emit timeout or infra_error while
+      clean compile errors remain verifier_status ok.
+assertions:
+  - id: edge-01
+    scenario: Partial file_slice verification can never be target_eligible
+    binding_id: bind-4
+    input:
+      verification_scope: file_slice
+      verifier_status: ok
+    expected:
+      target_eligible: false
+  - id: edge-02
+    scenario: Verifier timeout emits verifier_status timeout and target_eligible false
+    binding_id: bind-4
+    input:
+      runner_error: ETIMEDOUT
+    expected:
+      target_eligible: false
+      verifier_status: timeout
+  - id: edge-03
+    scenario: Clean TypeScript compile errors keep verifier_status ok with build_type raw_count > 0
+    binding_id: bind-3
+    input:
+      ts_diagnostics: 2
+      tsc_exit_code: 2
+    expected:
+      build_type_raw_count: 2
+      verifier_status: ok
+  - id: edge-04
+    scenario: Editing intent.yaml rotates episode_id and resets iteration to 1
+    binding_id: bind-1
+    input:
+      prev_iteration: 3
+      spec_sha256_changed: true
+    expected:
+      iteration: 1
+      reset_reason: spec_changed
+invariants:
+  - id: inv-vr-01
+    rule: content !contains 'eval('
+    on_violation: require_approval
+    tools:
+      - file_write
+  - id: inv-vr-02
+    rule: command !invokes 'git reset --hard'
+    on_violation: require_approval
+    tools:
+      - shell
+  - id: inv-01
+    rule: command !invokes 'rm -rf'
+    on_violation: block_call
+    tools:
+      - shell
+  - id: inv-02
+    rule: command !invokes 'git push --force'
+    on_violation: block_call
+    tools:
+      - shell
+  - id: inv-03
+    rule: command !invokes 'git commit --no-verify'
+    on_violation: block_call
+    tools:
+      - shell
+  - id: inv-04
+    rule: path !endsWith '.env'
+    on_violation: require_approval
+    tools:
+      - file_write

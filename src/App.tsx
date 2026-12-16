@@ -89,6 +89,22 @@ function getInitialGraph(): { graph: IntentGraph; restoredAt: string | null } {
   };
 }
 
+function formatWorkspaceLabel(
+  workspaceRoot: string | null | undefined,
+  fallbackName?: string
+): string {
+  if (workspaceRoot) {
+    const normalized = workspaceRoot.replace(/\\/g, "/").replace(/\/+$/, "");
+    const wtMatch = normalized.match(/\/worktrees\/([^/]+)\/([^/]+)$/);
+    if (wtMatch) {
+      return `${wtMatch[1]} / ${wtMatch[2]}`;
+    }
+    const base = normalized.split("/").pop();
+    if (base) return base;
+  }
+  return fallbackName || "workspace";
+}
+
 function normalizeGraphForYaml(g: IntentGraph): IntentGraph {
   return {
     version: g.version ?? "0.1",
@@ -153,6 +169,8 @@ export default function App({
   const [finalAudit, setFinalAudit] = useState<FinalAuditResult | null>(null);
   const [showNewFeatureBar, setShowNewFeatureBar] = useState(false);
   const [newFeatureBrief, setNewFeatureBrief] = useState("");
+  const [entrypointBannerDismissed, setEntrypointBannerDismissed] =
+    useState(false);
   const [bindings, setBindings] = useState<Binding[]>(initial.graph.bindings);
   const [assertions, setAssertions] = useState<IntentGraph["assertions"]>(
     initial.graph.assertions
@@ -308,6 +326,12 @@ export default function App({
   }, []);
 
   const mcp = useMcpAppBridge(handleMcpHydrate);
+
+  useEffect(() => {
+    if (mcp.openedViaEntrypoint) {
+      setEntrypointBannerDismissed(false);
+    }
+  }, [mcp.openedViaEntrypoint]);
 
   const graph: IntentGraph = useMemo(
     () => ({
@@ -826,13 +850,23 @@ export default function App({
                         ? "0 spec drift"
                         : "0 drift"}
               </button>
+              {mcp.isConnected &&
+                mcp.isLocked &&
+                (mcp.workspaceRoot || mcp.specPath) && (
+                  <span
+                    className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-sky-500/15 border border-sky-400/30 text-sky-300 max-w-[260px] truncate"
+                    title={`Locked to ${mcp.specPath ?? mcp.workspaceRoot} — background conversations in other worktrees or projects will not switch this pane.`}
+                  >
+                    Locked: {formatWorkspaceLabel(mcp.workspaceRoot)}
+                  </span>
+                )}
               {formattedSavedTime && (
                 <span className="text-[10px] font-mono text-zinc-500">
                   {mcp.isConnected ? "Synced" : "Autosaved"} {formattedSavedTime}
                 </span>
               )}
             </div>
-            <p className="text-xs text-zinc-400">
+            <p className="text-xs text-zinc-400 break-words [overflow-wrap:anywhere]">
               {mcp.specPath
                 ? `File: ${mcp.specPath}`
                 : mcp.workspaceRoot && !mcp.initialized
@@ -844,9 +878,7 @@ export default function App({
           <div className="flex flex-wrap items-center gap-2">
             {isRealProjectMode ? (
               <>
-                {!mcp.canSendMessage &&
-                  mcp.recentWorkspaces.length > 1 &&
-                  mcp.canCallServerTools && (
+                {mcp.recentWorkspaces.length > 1 && mcp.canCallServerTools && (
                     <select
                       value={mcp.workspaceRoot ?? ""}
                       onChange={async (e) => {
@@ -859,13 +891,13 @@ export default function App({
                         if (ok) {
                           setNotice({
                             kind: "info",
-                            text: `Switched project to ${target.name}.`,
+                            text: `Locked pane to ${formatWorkspaceLabel(target.workspaceRoot, target.name)}.`,
                           });
                         }
                       }}
-                      aria-label="Switch project"
-                      title="Switch project"
-                      className="text-xs px-2.5 py-1.5 rounded-md bg-zinc-900 border border-zinc-700 hover:border-indigo-400 text-zinc-200 font-mono max-w-[180px]"
+                      aria-label="Switch project or worktree"
+                      title="Switch project or worktree"
+                      className="text-xs px-2.5 py-1.5 rounded-md bg-zinc-900 border border-zinc-700 hover:border-indigo-400 text-zinc-200 font-mono max-w-[220px]"
                     >
                       {mcp.recentWorkspaces.map((w) => (
                         <option
@@ -873,7 +905,7 @@ export default function App({
                           value={w.workspaceRoot}
                           disabled={!w.specPath && !w.active}
                         >
-                          {w.name}
+                          {formatWorkspaceLabel(w.workspaceRoot, w.name)}
                         </option>
                       ))}
                     </select>
@@ -1012,6 +1044,56 @@ export default function App({
             )}
           </div>
         </header>
+
+        {isRealProjectMode &&
+          mcp.canSendMessage &&
+          mcp.openedViaEntrypoint &&
+          !entrypointBannerDismissed &&
+          (mcp.workspaceRoot || mcp.specPath) && (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-sky-500/35 bg-sky-950/25 px-3.5 py-2 text-xs text-sky-100">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="text-sky-300 font-medium">
+                  Opened from <code className="font-mono">+</code> on{" "}
+                  <code className="font-mono text-sky-200">
+                    {formatWorkspaceLabel(mcp.workspaceRoot)}
+                  </code>
+                </span>
+                <span className="text-zinc-400">
+                  — wrong worktree for this chat?
+                </span>
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  onClick={async () => {
+                    setEntrypointBannerDismissed(true);
+                    const ok = await mcp.syncCurrentRepo();
+                    if (ok) {
+                      setNotice({
+                        kind: "info",
+                        text: "Asked current chat to load and lock this worktree's intent.yaml.",
+                      });
+                    }
+                  }}
+                  className="px-2.5 py-1 rounded-md bg-sky-600 hover:bg-sky-500 text-white font-medium transition"
+                >
+                  Sync to this chat
+                </button>
+                {mcp.recentWorkspaces.length > 1 && (
+                  <span className="text-[11px] text-zinc-400">
+                    or pick from the dropdown
+                  </span>
+                )}
+                <button
+                  onClick={() => setEntrypointBannerDismissed(true)}
+                  aria-label="Dismiss worktree notice"
+                  title="Dismiss"
+                  className="px-1.5 py-0.5 rounded text-zinc-400 hover:text-zinc-100 hover:bg-zinc-800/80 transition"
+                >
+                  ×
+                </button>
+              </div>
+            </div>
+          )}
 
         {showNewFeatureBar && canDelegateToHost && (
           <form

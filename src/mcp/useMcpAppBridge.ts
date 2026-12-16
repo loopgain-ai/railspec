@@ -63,6 +63,8 @@ export interface McpAppBridge {
   canToggleFullscreen: boolean;
   toggleFullscreen: () => Promise<boolean>;
   initialized: boolean;
+  isLocked: boolean;
+  openedViaEntrypoint: boolean;
   workspaceRoot: string | null;
   specPath: string | null;
   availableSpecs: WorkspaceSpecEntry[];
@@ -276,6 +278,23 @@ function parseStudioPayload(
   };
 }
 
+export function resolvePinnedPollTarget(
+  targetSpecPath: string | undefined,
+  pinnedSpecPath: string | null,
+  pinnedWorkspaceRoot: string | null
+): string | undefined {
+  if (targetSpecPath && targetSpecPath.trim()) {
+    return targetSpecPath.trim();
+  }
+  if (pinnedSpecPath && pinnedSpecPath.trim()) {
+    return pinnedSpecPath.trim();
+  }
+  if (pinnedWorkspaceRoot && pinnedWorkspaceRoot.trim()) {
+    return `${pinnedWorkspaceRoot.trim().replace(/[\\/]+$/, "")}/intent.yaml`;
+  }
+  return undefined;
+}
+
 export function useMcpAppBridge(
   onHydrate: (payload: McpToolHydration) => void
 ): McpAppBridge {
@@ -287,6 +306,7 @@ export function useMcpAppBridge(
   const lastYamlRef = useRef<string | null>(null);
   const specPathRef = useRef<string | null>(null);
   const pinnedSpecPathRef = useRef<string | null>(null);
+  const pinnedWorkspaceRootRef = useRef<string | null>(null);
   const hydrationSeqRef = useRef(0);
   const refreshingRef = useRef(false);
   const savingRef = useRef(false);
@@ -301,6 +321,8 @@ export function useMcpAppBridge(
     []
   );
   const [initialized, setInitialized] = useState(true);
+  const [isLocked, setIsLocked] = useState(false);
+  const [openedViaEntrypoint, setOpenedViaEntrypoint] = useState(false);
   const [workspaceRoot, setWorkspaceRoot] = useState<string | null>(null);
   const [specPath, setSpecPath] = useState<string | null>(null);
   const [availableSpecs, setAvailableSpecs] = useState<WorkspaceSpecEntry[]>(
@@ -331,9 +353,15 @@ export function useMcpAppBridge(
       const args = (params?.arguments ?? {}) as { specPath?: unknown };
       if (typeof args.specPath === "string" && args.specPath.trim()) {
         pinnedSpecPathRef.current = args.specPath.trim();
+        pinnedWorkspaceRootRef.current = null;
+        setIsLocked(true);
+        setOpenedViaEntrypoint(false);
       } else {
-        // Entrypoint launch `{}`: stay unpinned so Studio follows the active project repo automatically
+        // Entrypoint launch `{}`: clear until the imminent ontoolresult hydrates and locks this pane
         pinnedSpecPathRef.current = null;
+        pinnedWorkspaceRootRef.current = null;
+        setIsLocked(false);
+        setOpenedViaEntrypoint(true);
       }
     };
 
@@ -363,9 +391,21 @@ export function useMcpAppBridge(
         lastYamlRef.current = sc.yaml;
       }
       lastSigRef.current = parsedPayload.signature;
-      specPathRef.current = parsedPayload.hydration.specPath;
-      setSpecPath(parsedPayload.hydration.specPath);
-      setWorkspaceRoot(parsedPayload.hydration.workspaceRoot ?? null);
+      const hydratedSpecPath = parsedPayload.hydration.specPath;
+      const hydratedWorkspaceRoot = parsedPayload.hydration.workspaceRoot ?? null;
+      specPathRef.current = hydratedSpecPath;
+      // Lock this pane instance to the hydrated spec/workspace so background polls never jump across worktrees or projects
+      if (hydratedSpecPath) {
+        pinnedSpecPathRef.current = hydratedSpecPath;
+        pinnedWorkspaceRootRef.current = hydratedWorkspaceRoot;
+        setIsLocked(true);
+      } else if (hydratedWorkspaceRoot) {
+        pinnedSpecPathRef.current = null;
+        pinnedWorkspaceRootRef.current = hydratedWorkspaceRoot;
+        setIsLocked(true);
+      }
+      setSpecPath(hydratedSpecPath);
+      setWorkspaceRoot(hydratedWorkspaceRoot);
       setInitialized(parsedPayload.hydration.initialized ?? true);
       if (parsedPayload.hydration.availableSpecs) {
         setAvailableSpecs(parsedPayload.hydration.availableSpecs);
@@ -536,6 +576,13 @@ export function useMcpAppBridge(
             specPathRef.current = parsedPayload.hydration.specPath;
             setSpecPath(parsedPayload.hydration.specPath);
           }
+          if (parsedPayload.hydration.specPath) {
+            pinnedSpecPathRef.current = parsedPayload.hydration.specPath;
+            pinnedWorkspaceRootRef.current =
+              parsedPayload.hydration.workspaceRoot ??
+              pinnedWorkspaceRootRef.current;
+            setIsLocked(true);
+          }
           if (parsedPayload.hydration.availableSpecs) {
             setAvailableSpecs(parsedPayload.hydration.availableSpecs);
           }
@@ -574,9 +621,15 @@ export function useMcpAppBridge(
       try {
         if (targetSpecPath) {
           pinnedSpecPathRef.current = targetSpecPath;
+          pinnedWorkspaceRootRef.current = null;
+          setIsLocked(true);
+          setOpenedViaEntrypoint(false);
         }
-        const requestedPath =
-          targetSpecPath ?? pinnedSpecPathRef.current ?? undefined;
+        const requestedPath = resolvePinnedPollTarget(
+          targetSpecPath,
+          pinnedSpecPathRef.current,
+          pinnedWorkspaceRootRef.current
+        );
 
         let sc:
           | {
@@ -633,11 +686,21 @@ export function useMcpAppBridge(
         }
         lastSigRef.current = parsedPayload.signature;
         const nextSpecPath = parsedPayload.hydration.specPath;
+        const nextWorkspaceRoot = parsedPayload.hydration.workspaceRoot ?? null;
         if (nextSpecPath !== specPathRef.current) {
           specPathRef.current = nextSpecPath;
           setSpecPath(nextSpecPath);
         }
-        setWorkspaceRoot(parsedPayload.hydration.workspaceRoot ?? null);
+        if (nextSpecPath) {
+          pinnedSpecPathRef.current = nextSpecPath;
+          pinnedWorkspaceRootRef.current = nextWorkspaceRoot;
+          setIsLocked(true);
+        } else if (nextWorkspaceRoot) {
+          pinnedSpecPathRef.current = null;
+          pinnedWorkspaceRootRef.current = nextWorkspaceRoot;
+          setIsLocked(true);
+        }
+        setWorkspaceRoot(nextWorkspaceRoot);
         setInitialized(parsedPayload.hydration.initialized ?? true);
         if (parsedPayload.hydration.availableSpecs) {
           setAvailableSpecs(parsedPayload.hydration.availableSpecs);
@@ -907,6 +970,8 @@ export function useMcpAppBridge(
       canToggleFullscreen,
       toggleFullscreen,
       initialized,
+      isLocked,
+      openedViaEntrypoint,
       workspaceRoot,
       specPath,
       availableSpecs,
@@ -939,6 +1004,8 @@ export function useMcpAppBridge(
       canToggleFullscreen,
       toggleFullscreen,
       initialized,
+      isLocked,
+      openedViaEntrypoint,
       workspaceRoot,
       specPath,
       availableSpecs,
