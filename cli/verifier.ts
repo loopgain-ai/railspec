@@ -547,39 +547,69 @@ export function runVerification(options: VerifyOptions): VerifyRunResult {
         assertionsFailedIds = clustered.failed_ids;
         allSignatures.push(...clustered.signatures);
       }
-    } else if (lockedTestPaths.length > 0) {
-      const hasPy = lockedTestPaths.some((p) => p.endsWith(".py"));
-      const hasMjs = lockedTestPaths.every((p) => /\.(?:mjs|cjs|js)$/.test(p));
+    } else if (
+      lockedTestPaths.length > 0 ||
+      (scope === "full_suite" && graph.assertions.length > 0)
+    ) {
       let testRes: CommandExecResult | null = null;
 
-      if (hasPy) {
-        testRes = execBinary(
-          "pytest",
-          [...lockedTestPaths, "-q", "--tb=short"],
-          repoRoot,
-          timeoutMs
-        );
-      } else {
-        const localVitest = join(
-          repoRoot,
-          "node_modules",
-          ".bin",
-          process.platform === "win32" ? "vitest.cmd" : "vitest"
-        );
-        if (existsSync(localVitest)) {
+      if (lockedTestPaths.length > 0) {
+        const hasPy = lockedTestPaths.some((p) => p.endsWith(".py"));
+        const hasMjs = lockedTestPaths.every((p) => /\.(?:mjs|cjs|js)$/.test(p));
+
+        if (hasPy) {
           testRes = execBinary(
-            localVitest,
-            ["run", ...lockedTestPaths, "--reporter=json"],
+            "pytest",
+            [...lockedTestPaths, "-q", "--tb=short"],
             repoRoot,
             timeoutMs
           );
-        } else if (hasMjs) {
-          testRes = execBinary(
-            process.execPath,
-            ["--test", ...lockedTestPaths],
+        } else {
+          const localVitest = join(
             repoRoot,
-            timeoutMs
+            "node_modules",
+            ".bin",
+            process.platform === "win32" ? "vitest.cmd" : "vitest"
           );
+          if (existsSync(localVitest)) {
+            testRes = execBinary(
+              localVitest,
+              ["run", ...lockedTestPaths, "--reporter=json"],
+              repoRoot,
+              timeoutMs
+            );
+          } else if (hasMjs) {
+            testRes = execBinary(
+              process.execPath,
+              ["--test", ...lockedTestPaths],
+              repoRoot,
+              timeoutMs
+            );
+          }
+        }
+      }
+
+      if (!testRes && scope === "full_suite" && graph.assertions.length > 0) {
+        const pkgJsonPath = join(repoRoot, "package.json");
+        if (existsSync(pkgJsonPath)) {
+          try {
+            const pkg = JSON.parse(readFileSync(pkgJsonPath, "utf8")) as {
+              scripts?: Record<string, unknown>;
+            };
+            const testScript =
+              typeof pkg?.scripts?.test === "string"
+                ? pkg.scripts.test.trim()
+                : "";
+            if (
+              testScript &&
+              !testScript.includes("no test specified")
+            ) {
+              const npmBin = process.platform === "win32" ? "npm.cmd" : "npm";
+              testRes = execBinary(npmBin, ["test"], repoRoot, timeoutMs);
+            }
+          } catch {
+            // Ignore malformed package.json
+          }
         }
       }
 
