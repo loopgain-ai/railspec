@@ -1,4 +1,10 @@
-import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import {
+  existsSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  statSync,
+} from "node:fs";
 import { dirname, join, relative, resolve, sep } from "node:path";
 import { spawnSync } from "node:child_process";
 import { type IntentGraph } from "../src/ir/schema";
@@ -360,7 +366,14 @@ export function runVerification(options: VerifyOptions): VerifyRunResult {
       : DEFAULT_TIMEOUT_MS;
   const scope: VerificationScope = options.scope ?? "full_suite";
 
-  const resolvedSpecPath = resolve(options.specPath);
+  const resolvedSpecPath = (() => {
+    const abs = resolve(options.specPath);
+    try {
+      return realpathSync(abs);
+    } catch {
+      return abs;
+    }
+  })();
   const specRawBytes = readFileSync(resolvedSpecPath, "utf8");
   const specSha256 = sha256Hex(specRawBytes);
   const resolved = resolveSpecFromDisk(resolvedSpecPath);
@@ -368,7 +381,14 @@ export function runVerification(options: VerifyOptions): VerifyRunResult {
 
   const specDir = dirname(resolvedSpecPath);
   const gitRoot = resolveGitRoot(options.repoRoot ?? specDir);
-  const repoRoot = gitRoot ?? resolve(options.repoRoot ?? specDir);
+  const repoRootRaw = gitRoot ?? resolve(options.repoRoot ?? specDir);
+  const repoRoot = (() => {
+    try {
+      return realpathSync(repoRootRaw);
+    } catch {
+      return repoRootRaw;
+    }
+  })();
   const specRelPath = normalizeRepoPath(relative(repoRoot, resolvedSpecPath));
 
   const currentHeadRef = gitRoot ? resolveGitHead(gitRoot) : null;
@@ -527,39 +547,69 @@ export function runVerification(options: VerifyOptions): VerifyRunResult {
         assertionsFailedIds = clustered.failed_ids;
         allSignatures.push(...clustered.signatures);
       }
-    } else if (lockedTestPaths.length > 0) {
-      const hasPy = lockedTestPaths.some((p) => p.endsWith(".py"));
-      const hasMjs = lockedTestPaths.every((p) => /\.(?:mjs|cjs|js)$/.test(p));
+    } else if (
+      lockedTestPaths.length > 0 ||
+      (scope === "full_suite" && graph.assertions.length > 0)
+    ) {
       let testRes: CommandExecResult | null = null;
 
-      if (hasPy) {
-        testRes = execBinary(
-          "pytest",
-          [...lockedTestPaths, "-q", "--tb=short"],
-          repoRoot,
-          timeoutMs
-        );
-      } else {
-        const localVitest = join(
-          repoRoot,
-          "node_modules",
-          ".bin",
-          process.platform === "win32" ? "vitest.cmd" : "vitest"
-        );
-        if (existsSync(localVitest)) {
+      if (lockedTestPaths.length > 0) {
+        const hasPy = lockedTestPaths.some((p) => p.endsWith(".py"));
+        const hasMjs = lockedTestPaths.every((p) => /\.(?:mjs|cjs|js)$/.test(p));
+
+        if (hasPy) {
           testRes = execBinary(
-            localVitest,
-            ["run", ...lockedTestPaths, "--reporter=json"],
+            "pytest",
+            [...lockedTestPaths, "-q", "--tb=short"],
             repoRoot,
             timeoutMs
           );
-        } else if (hasMjs) {
-          testRes = execBinary(
-            process.execPath,
-            ["--test", ...lockedTestPaths],
+        } else {
+          const localVitest = join(
             repoRoot,
-            timeoutMs
+            "node_modules",
+            ".bin",
+            process.platform === "win32" ? "vitest.cmd" : "vitest"
           );
+          if (existsSync(localVitest)) {
+            testRes = execBinary(
+              localVitest,
+              ["run", ...lockedTestPaths, "--reporter=json"],
+              repoRoot,
+              timeoutMs
+            );
+          } else if (hasMjs) {
+            testRes = execBinary(
+              process.execPath,
+              ["--test", ...lockedTestPaths],
+              repoRoot,
+              timeoutMs
+            );
+          }
+        }
+      }
+
+      if (!testRes && scope === "full_suite" && graph.assertions.length > 0) {
+        const pkgJsonPath = join(repoRoot, "package.json");
+        if (existsSync(pkgJsonPath)) {
+          try {
+            const pkg = JSON.parse(readFileSync(pkgJsonPath, "utf8")) as {
+              scripts?: Record<string, unknown>;
+            };
+            const testScript =
+              typeof pkg?.scripts?.test === "string"
+                ? pkg.scripts.test.trim()
+                : "";
+            if (
+              testScript &&
+              !testScript.includes("no test specified")
+            ) {
+              const npmBin = process.platform === "win32" ? "npm.cmd" : "npm";
+              testRes = execBinary(npmBin, ["test"], repoRoot, timeoutMs);
+            }
+          } catch {
+            // Ignore malformed package.json
+          }
         }
       }
 

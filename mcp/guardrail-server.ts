@@ -1649,30 +1649,60 @@ export class GuardrailMcpServer {
       counterexamples: state.pushedCounterexamples,
       suggestedInvariants: state.pushedInvariants,
       finalAudit: state.pushedFinalAudit,
-      latestEpisode: this.readLatestEpisodeStatus(rootDir),
+      latestEpisode: this.readLatestEpisodeStatus(rootDir, specPath),
       availableSpecs: this.listWorkspaceSpecs(rootDir, specPath),
       recentWorkspaces: this.listRecentWorkspaces(rootDir, specPath),
       stateVersion: state.stateVersion,
     };
   }
 
-  private readLatestEpisodeStatus(rootDir: string): EpisodeStatusSnapshot | null {
+  private readLatestEpisodeStatus(
+    rootDir: string,
+    specPath?: string | null
+  ): EpisodeStatusSnapshot | null {
     try {
       const statePath = join(rootDir, ".railspec", "episode-state.json");
       if (!existsSync(statePath)) return null;
       const stateRaw = JSON.parse(readFileSync(statePath, "utf8")) as {
         episode_id?: unknown;
         session_id?: unknown;
+        spec_path?: unknown;
         iteration?: unknown;
         updated_at?: unknown;
+        by_spec?: Record<
+          string,
+          {
+            episode_id?: unknown;
+            session_id?: unknown;
+            spec_path?: unknown;
+            iteration?: unknown;
+            updated_at?: unknown;
+          }
+        >;
       };
+
+      const targetRelSpec = specPath
+        ? relative(rootDir, specPath).replace(/\\/g, "/").replace(/^\.\//, "")
+        : null;
+
+      const selected =
+        targetRelSpec &&
+        stateRaw?.by_spec &&
+        typeof stateRaw.by_spec === "object" &&
+        stateRaw.by_spec[targetRelSpec]
+          ? stateRaw.by_spec[targetRelSpec]
+          : !targetRelSpec || stateRaw?.spec_path === targetRelSpec
+            ? stateRaw
+            : null;
+
       if (
-        typeof stateRaw?.episode_id !== "string" ||
-        !stateRaw.episode_id.trim()
+        !selected ||
+        typeof selected.episode_id !== "string" ||
+        !selected.episode_id.trim()
       ) {
         return null;
       }
-      const safeId = stateRaw.episode_id.replace(/[^a-zA-Z0-9._-]+/g, "_");
+      const safeId = selected.episode_id.replace(/[^a-zA-Z0-9._-]+/g, "_");
       const episodesDir = join(rootDir, ".railspec", "episodes");
       const packetLogPath = join(episodesDir, `${safeId}.jsonl`);
       if (!existsSync(packetLogPath)) return null;
@@ -1722,8 +1752,8 @@ export class GuardrailMcpServer {
         packet,
         decision,
         updated_at:
-          typeof stateRaw.updated_at === "string"
-            ? stateRaw.updated_at
+          typeof selected.updated_at === "string"
+            ? selected.updated_at
             : packet.timestamp,
       };
     } catch {

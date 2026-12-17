@@ -371,14 +371,15 @@ export function DriftPanel({
           {latestEpisode.decision?.rollback_target && (
             <div className="rounded-md bg-amber-950/40 border border-amber-500/40 p-2.5 space-y-1.5">
               <div className="font-mono text-[11px] font-semibold text-amber-200">
-                ⚠ Gate 2 — Rollback Target Available (iter{" "}
-                {latestEpisode.decision.rollback_target.iteration}, best_error=
-                {latestEpisode.decision.rollback_target.best_error})
+                {latestEpisode.loopgain_mode === "enforce"
+                  ? `⚠ Gate 2 — Auto-Rolled Back to Best Checkpoint (iter ${latestEpisode.decision.rollback_target.iteration}, best_error=${latestEpisode.decision.rollback_target.best_error})`
+                  : `⚠ Gate 2 — Suggested Rollback Target (${latestEpisode.loopgain_mode} mode · iter ${latestEpisode.decision.rollback_target.iteration}, best_error=${latestEpisode.decision.rollback_target.best_error})`}
               </div>
               {latestEpisode.decision.rollback_target.checkpoint.ref && (
                 <code className="block font-mono text-[11px] text-amber-100 break-all">
-                  npx railspec rollback --ref{" "}
-                  {latestEpisode.decision.rollback_target.checkpoint.ref}
+                  {latestEpisode.loopgain_mode === "enforce"
+                    ? `Restored: ${latestEpisode.decision.rollback_target.checkpoint.ref}`
+                    : `npx railspec rollback --ref ${latestEpisode.decision.rollback_target.checkpoint.ref}`}
                 </code>
               )}
             </div>

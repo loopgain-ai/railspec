@@ -1921,7 +1921,40 @@ async function main() {
             typeof flags.spec === "string"
               ? flags.spec
               : process.env.RAILSPEC_SPEC_PATH || process.env.INTENT_SPEC_PATH;
-          const specPath = explicitSpec || findSpecInDirectories(event.searchDirs);
+
+          // Auto-follow the active feature spec selected in RailSpec Studio when it belongs
+          // to the current workspace (falls back to root intent.yaml otherwise).
+          let studioActiveSpec: string | null = null;
+          if (!explicitSpec && dataDir && primaryWorkspace) {
+            try {
+              const activeFile = join(resolve(dataDir), "active-workspace.json");
+              if (existsSync(activeFile)) {
+                const parsedActive = JSON.parse(
+                  readFileSync(activeFile, "utf8")
+                ) as { specPath?: unknown; workspaceRoot?: unknown };
+                if (
+                  typeof parsedActive?.specPath === "string" &&
+                  existsSync(parsedActive.specPath)
+                ) {
+                  const normPrimary = resolve(primaryWorkspace);
+                  const normSpec = resolve(parsedActive.specPath);
+                  if (
+                    normSpec === normPrimary ||
+                    normSpec.startsWith(`${normPrimary}${sep}`)
+                  ) {
+                    studioActiveSpec = normSpec;
+                  }
+                }
+              }
+            } catch {
+              // Best-effort fallback to root intent.yaml
+            }
+          }
+
+          const specPath =
+            explicitSpec ||
+            studioActiveSpec ||
+            findSpecInDirectories(event.searchDirs);
 
           if (!specPath || !existsSync(specPath)) {
             process.stdout.write("{}\n");
