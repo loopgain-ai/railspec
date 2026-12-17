@@ -9,11 +9,11 @@
 [![npm](https://img.shields.io/npm/v/railspec.svg)](https://www.npmjs.com/package/railspec)
 [![Node](https://img.shields.io/badge/node-%3E%3D20-brightgreen.svg)](package.json)
 
-**Executable Intent Studio, deterministic MCP guardrails, and continuous drift verification backed by a single `intent.yaml` IR.**
+**Your AGENTS.md rules are suggestions an agent can forget. RailSpec turns them into a contract it can't.**
 
 **Website:** [railspec.dev](https://railspec.dev) · **Interactive Studio (no sign-in required):** [railspec.dev/studio](https://railspec.dev/studio)
 
-English is too ambiguous, code is too brittle—and you can't trust AI agents with raw tool calls. **RailSpec** lives in the gap between the two: turn vague natural language into typed schema bindings, edge-case tests, hard runtime guardrails, and continuous contract drift checks—all stored in one diffable, Zod-validated `intent.yaml` file.
+Describe a feature in plain English, and your coding agent maps the fuzzy words to your real schema and works out the edge cases with you in one diffable, Zod-validated `intent.yaml`. **RailSpec** compiles that into Vitest or pytest tests, blocks rule-breaking tool calls before they run with deterministic guardrails (no LLM in the loop), and flags drift between spec and code in CI. The Executable Intent Studio lets you see and edit all of it visually.
 
 ![RailSpec Studio — Phase 1 Typed NL Linter & Live intent.yaml](docs/screenshots/phase1-typed-nl.png)
 
