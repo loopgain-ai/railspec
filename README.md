@@ -125,22 +125,28 @@ When installed in **Antigravity, Claude Code, Claude Desktop, OpenAI Codex, or G
   ```bash
   npx railspec setup antigravity --install ~/.gemini/config/plugins/railspec
   ```
-* **Claude Code & Claude Desktop** (per-project `.mcp.json`, `PreToolUse` hook, `/railspec` slash command, or global Claude Desktop MCP setup):
+* **Claude Code & Claude Desktop** (native MCP App side panel in Claude Desktop, `PreToolUse` hook, `/railspec` command, and skill):
   ```bash
-  # One-line per-project setup (Claude Code CLI & Claude Desktop Code tab)
+  # Install via Claude Code / Claude Desktop plugin marketplace
+  /plugin marketplace add loopgain-ai/railspec
+  /plugin install railspec@railspec
+
+  # Or one-line per-project CLI setup
   npx railspec setup claude --install /path/to/your/repo
 
   # One-line global Claude Desktop app setup (claude_desktop_config.json)
   npx railspec setup claude-desktop --install
   ```
-* **OpenAI Codex** (portable Agent Skill `.agents/skills/railspec/`, `AGENTS.md`, and MCP server config):
+* **OpenAI Codex** (native MCP App side panel in Codex Desktop / ChatGPT app, `.codex/config.toml`, `.agents/skills/railspec/`, and `AGENTS.md`):
   ```bash
-  npx railspec setup codex
+  npx railspec setup codex --install /path/to/your/repo
   ```
-* **Grok Build/Cursor** (`.cursor/mcp.json` and `.cursor/rules/railspec.mdc`):
+* **Grok Build/Cursor** (native `.grok/config.toml` for Grok Build TUI + `.cursor/mcp.json` & `.cursor/rules/railspec.mdc` for desktop IDE):
   ```bash
-  npx railspec setup cursor --install /path/to/your/repo
+  npx railspec setup grok --install /path/to/your/repo
+  # (or: npx railspec setup cursor --install /path/to/your/repo)
   ```
+* **Official MCP Registry:** Published as `io.github.loopgain-ai/railspec` on [`registry.modelcontextprotocol.io`](https://registry.modelcontextprotocol.io).
 
 ### 3. Run as an MCP server or transparent guardrail proxy
 
@@ -154,6 +160,12 @@ npx railspec mcp --spec ./intent.yaml -- <upstream-mcp-cmd> [args...]
 
 ### 4. Try or run the Interactive Studio
 
+* **Inside your AI desktop app (zero setup):** Open **RailSpec Studio** natively in the side panel in **Antigravity**, **Claude Desktop**, **Codex Desktop (ChatGPT app)**, or **Grok Build/Cursor** via `intent_open_studio`.
+* **Side-by-side with terminal CLIs (Claude Code CLI, Codex CLI, `grok` TUI):**
+  ```bash
+  npx railspec studio --spec ./intent.yaml
+  ```
+  Starts a localhost-only (`127.0.0.1`) Studio live-synced with `intent.yaml` and MCP tool pushes.
 * **Hosted (zero install, no sign-in):** Open **[railspec.dev/studio](https://railspec.dev/studio)** in your browser.
 * **Local from source:**
   ```bash

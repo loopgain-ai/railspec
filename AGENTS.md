@@ -27,12 +27,16 @@ Claude Code, OpenAI Codex, and Cursor).
   must satisfy the declared boundaries.
 
 ## Releases & Subscriber Updates
-- Whenever cutting a new RailSpec release (`vX.Y.Z`) or shipping a notable
-  update, **always ask the user** whether it should be sent as an update email
-  to the `RailSpec` Resend segment.
-- Never send a subscriber broadcast automatically without explicit user
-  approval.
-- Use the shared RailSpec email template in `server/subscribe-email.ts`
-  (`buildReleaseUpdateEmail`) and `scripts/send-release-email.mjs` (`--preview`,
-  `--test <email>`, `--draft`, or `--send`) so every update email matches the
-  `railspec.dev` design and sends from `RailSpec <updates@railspec.dev>`.
+- **Version sync across every release (`vX.Y.Z`):** Always bump the version together in:
+  - `package.json` & `package-lock.json`
+  - `server.json` (both top-level `version` and `packages[0].version`, keeping `description` <= 100 chars)
+  - `.claude-plugin/plugin.json`, `.claude-plugin/marketplace.json`, and `integrations/claude-code/.claude-plugin/plugin.json`
+  - `.cursor-plugin/plugin.json`
+  - `mcp/guardrail-server.ts` (`SERVER_INFO.version`)
+- **Automated publish & local sync:**
+  - Push to `main`, tag `vX.Y.Z`, and run `gh workflow run release.yml --ref main` (publishes `railspec@X.Y.Z` to npm with provenance **and** updates `io.github.loopgain-ai/railspec` on the Official MCP Registry via GitHub OIDC).
+  - If `integrations/claude-code/skills/railspec/SKILL.md` changed, keep it synced with `.agents/skills/railspec/SKILL.md`.
+  - Run `npm run sync:antigravity` to refresh the local Antigravity plugin bundle.
+- **Subscriber broadcast:** Whenever cutting a new RailSpec release (`vX.Y.Z`) or shipping a notable update, **always ask the user** whether it should be sent as an update email to the `RailSpec` Resend segment.
+- Never send a subscriber broadcast automatically without explicit user approval.
+- Use the shared RailSpec email template in `server/subscribe-email.ts` (`buildReleaseUpdateEmail`) and `scripts/send-release-email.mjs` (`--preview`, `--test <email>`, `--draft`, or `--send`) so every update email matches the `railspec.dev` design and sends from `RailSpec <updates@railspec.dev>`.
