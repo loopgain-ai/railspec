@@ -15,6 +15,7 @@ import {
 } from "../engine/compiler";
 import { GuardrailEngine, type Invariant } from "../runtime/guardrail";
 import { type StudioPhase } from "../mcp/useMcpAppBridge";
+import { version as PACKAGE_VERSION } from "../../package.json";
 import phase1Screenshot from "../../docs/screenshots/phase1-typed-nl.png";
 import phase3Screenshot from "../../docs/screenshots/phase3-guardrails.png";
 import phase4Screenshot from "../../docs/screenshots/phase4-spatial-canvas.png";
@@ -665,7 +666,7 @@ export function LandingPage({ onOpenStudio }: LandingPageProps) {
               RailSpec
             </span>
             <span className="hidden sm:inline-flex items-center rounded-full border border-indigo-500/30 bg-indigo-500/10 px-2 py-0.5 font-mono text-[11px] text-indigo-300">
-              v0.1.0
+              v{PACKAGE_VERSION}
             </span>
           </a>
 
@@ -689,6 +690,11 @@ export function LandingPage({ onOpenStudio }: LandingPageProps) {
               <li>
                 <a href="#quick-start" className="whitespace-nowrap hover:text-zinc-100 transition">
                   Quick Start
+                </a>
+              </li>
+              <li>
+                <a href="#pricing" className="whitespace-nowrap hover:text-zinc-100 transition">
+                  Pricing
                 </a>
               </li>
             </ul>
@@ -766,12 +772,15 @@ export function LandingPage({ onOpenStudio }: LandingPageProps) {
               </h1>
 
               <p className="mx-auto mt-6 max-w-2xl text-base leading-relaxed text-zinc-400 sm:text-lg">
-                RailSpec is an open-source <strong className="font-medium text-zinc-200">Executable Intent Studio</strong> and{" "}
-                <strong className="font-medium text-zinc-200">deterministic MCP guardrail runtime</strong>.
-                Turn vague natural language into typed schema bindings, Vitest/pytest edge-case suites, hard runtime invariants, and continuous drift checks — all in one diffable{" "}
+                Your AGENTS.md rules are suggestions an agent can forget.{" "}
+                <strong className="font-medium text-zinc-200">
+                  RailSpec turns them into a contract it can&apos;t.
+                </strong>{" "}
+                Describe a feature in plain English, and your coding agent maps the fuzzy words to your real schema and works out the edge cases with you in one diffable{" "}
                 <code className="rounded bg-zinc-900 px-1.5 py-0.5 font-mono text-sm text-indigo-300 border border-zinc-800">
                   intent.yaml
-                </code>.
+                </code>
+                . RailSpec compiles it into Vitest or pytest tests, blocks rule-breaking tool calls before they run, and flags drift between spec and code in CI.
               </p>
 
               {/* Primary CTAs */}
@@ -1627,7 +1636,7 @@ export function LandingPage({ onOpenStudio }: LandingPageProps) {
                   </div>
                   <div className="mt-4 flex items-baseline gap-1">
                     <span className="text-4xl font-bold text-white">$25</span>
-                    <span className="text-sm text-zinc-400">/ active seat / mo</span>
+                    <span className="text-sm text-zinc-400">/ seat / mo</span>
                   </div>
                   <p className="mt-3 text-sm text-zinc-300">
                     Shared org specs, PR drift enforcement, Slack approvals, and centralized
@@ -1638,11 +1647,11 @@ export function LandingPage({ onOpenStudio }: LandingPageProps) {
                   </p>
                   <ul className="mt-6 space-y-2.5 text-sm text-zinc-200">
                     {[
-                      "Private Org Spec & Guardrail Registry (@org/pack@semver + Fleet Adoption)",
-                      "GitHub / GitLab PR Drift Bot (silent when clean, /railspec ack & fix)",
-                      "Slack / Teams require_approval cards & auto-expiring Ed25519 waivers",
-                      "30–90 day searchable Team Audit Log, Noisy Rule Detector & CSV/JSON export",
-                      "Hosted Studio with Two-Way Git Sync, Managed LLM / BYOK & free Reviewers",
+                      "Shared org guardrail packs across repos, with version & adoption tracking",
+                      "GitHub PR Drift Bot — silent when clean, flags drift & lets reviewers approve with /railspec ack",
+                      "Slack approval prompts for risky actions with auto-expiring signed waivers",
+                      "30–90 day searchable team audit log with CSV/JSON export",
+                      "Hosted Studio with Git sync, BYOK, and free stakeholder reviewers",
                       "Zero lock-in: local intent.yaml, lockfiles & hooks keep working even offline",
                     ].map((item) => (
                       <li key={item} className="flex items-start gap-2.5">
@@ -1681,7 +1690,7 @@ export function LandingPage({ onOpenStudio }: LandingPageProps) {
               {[
                 {
                   q: "What is RailSpec?",
-                  a: "RailSpec is an open-source (Apache-2.0) Executable Intent Studio, CLI, and deterministic MCP guardrail runtime backed by a single diffable intent.yaml intermediate representation. It turns ambiguous natural-language specs into typed schema bindings, Vitest or pytest edge-case suites, hard runtime invariants, and continuous contract drift checks.",
+                  a: "RailSpec is an open-source (Apache-2.0) CLI, MCP server, PreToolUse hook, and visual Studio backed by a single diffable intent.yaml file. You describe a feature in plain English, and your coding agent binds ambiguous terms to your real schema and works through edge cases with you. RailSpec then compiles locked edge cases into Vitest or pytest tests, enforces hard invariants on tool calls deterministically (no LLM in the loop), and flags spec-to-code drift in CI.",
                 },
                 {
                   q: "Does RailSpec require an external LLM API key inside AI coding agents?",
