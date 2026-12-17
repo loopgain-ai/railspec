@@ -13,7 +13,7 @@
 
 **Website:** [railspec.dev](https://railspec.dev) · **Interactive Studio (no sign-in required):** [railspec.dev/studio](https://railspec.dev/studio)
 
-Describe a feature in plain English, and your coding agent maps the fuzzy words to your real schema and works out the edge cases with you in one diffable, Zod-validated `intent.yaml`. **RailSpec** compiles that into Vitest or pytest tests, blocks rule-breaking tool calls before they run with deterministic guardrails (no LLM in the loop), and flags drift between spec and code in CI. The Executable Intent Studio lets you see and edit all of it visually.
+Describe a feature in plain English, and your coding agent maps the fuzzy words to your real schema and works out the edge cases with you in one diffable, Zod-validated `intent.yaml`. **RailSpec** compiles that into Vitest or pytest tests, blocks rule-breaking tool calls and test tampering (`diff-gate`) before they run with deterministic guardrails (no LLM in the loop), and flags drift between spec and code in CI. The Executable Intent Studio lets you see and edit all of it visually.
 
 ![RailSpec Studio — Phase 1 Typed NL Linter & Live intent.yaml](docs/screenshots/phase1-typed-nl.png)
 
@@ -103,9 +103,10 @@ Requires **Node.js ≥ 20**. Published on npm as [`railspec`](https://www.npmjs.
 # Initialize a new intent.yaml spec in your repo
 npx railspec init
 
-# Validate schema & check for structural contract drift
+# Validate schema, check drift, and reject test-tampering diffs
 npx railspec validate --spec ./intent.yaml
 npx railspec drift --spec ./intent.yaml
+npx railspec diff-gate --spec ./intent.yaml
 
 # Compile runnable Vitest or pytest edge-case suites
 npx railspec compile --spec ./intent.yaml --format vitest
@@ -214,6 +215,12 @@ RailSpec works out of the box as a zero-install live demo in **Offline Demo Mode
   Tier 1 drift checks deterministically catch stale binding offsets, renamed `file#symbol` code references, unparseable invariants, missing locked assertion IDs in test files, and weakened PR guardrails (`railspec drift --base main`), paired with a Tier 2 semantic review checklist.
 * **Can teams share baseline guardrails across multiple repositories?**
   Yes—author reusable `kind: pack` specs and include them via `extends:`. RailSpec resolves inheritance deterministically, locks digests offline in `intent.lock.yaml`, and flags baseline overrides (`overrides[]` with mandatory reasons) in drift reports and PR reviews.
+* **How do human approvals (`require_approval`) and signed waivers work?**
+  When an invariant triggers `require_approval`, approvers can issue Ed25519-signed waiver tokens scoped either `once` (pinned to the exact tool payload SHA-256 hash) or `timeboxed` (capped at 4 hours). Rules support `allow_self_approval: false`, `offline_fallback` (`fail_closed` or `local_ask`), and local revocation via `railspec waiver list` and `railspec waiver revoke`.
+* **What does the audit log record, and do secrets ever leave my machine?**
+  Guardrail decisions are redacted client-side to strip credentials (such as Bearer tokens and API keys) before writing to a bounded local spool (`~/.railspec/audit-spool.jsonl`), inspectable with `railspec audit tail` and `railspec audit preview`. Optional team sync flushes only redacted events via `railspec audit flush`.
+* **Can non-engineers review specs, and what if my IDE doesn't support embedded MCP Apps?**
+  RailSpec Studio includes a **Plain-English Review Mode** that renders definitions, edge-case decisions, and weakened-guardrail callouts without raw YAML. For terminal CLIs or IDEs without embedded MCP Apps, run `npx railspec studio --spec ./intent.yaml` to open a local, token-authenticated Studio in your browser.
 
 ---
 
