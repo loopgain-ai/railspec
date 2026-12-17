@@ -1,6 +1,7 @@
 {
   "name": "railspec",
-  "version": "0.1.2",
+  "mcpName": "io.github.loopgain-ai/railspec",
+  "version": "0.1.3",
   "description": "RailSpec — Executable Intent Studio & deterministic MCP guardrails backed by a single intent.yaml IR.",
   "author": "LoopGain Technologies Inc.",
   "license": "Apache-2.0",
