@@ -52,7 +52,7 @@ export function Root() {
     if (description) {
       description.content = isStudio
         ? "Interactive RailSpec Studio — lint ambiguous natural language into typed bindings, probe edge cases, simulate deterministic MCP guardrails, and inspect the spatial canvas."
-        : "RailSpec — Open-source Executable Intent Studio, deterministic MCP guardrails, and continuous contract drift verification backed by intent.yaml.";
+        : "RailSpec — Executable Intent Studio & deterministic MCP guardrails. Turn AGENTS.md rules into contracts coding agents can't skip: tests, guardrails & CI drift.";
     }
   }, [route.view]);
 
