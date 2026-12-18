@@ -154,6 +154,7 @@ export default defineConfig(({ mode }) => {
     apiKey: env.RESEND_API_KEY,
     segmentId: env.RESEND_SEGMENT_ID ?? env.RESEND_AUDIENCE_ID,
     fromEmail: env.RESEND_FROM_EMAIL,
+    notifyEmail: env.RESEND_NOTIFY_EMAIL,
   };
 
   return {

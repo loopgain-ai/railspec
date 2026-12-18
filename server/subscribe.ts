@@ -1,5 +1,6 @@
 import {
   buildConfirmationEmail,
+  buildNewSubscriberNotificationEmail,
   DEFAULT_FROM_EMAIL,
 } from "./subscribe-email";
 
@@ -7,6 +8,7 @@ export interface SubscribeConfig {
   apiKey?: string;
   segmentId?: string;
   fromEmail?: string;
+  notifyEmail?: string;
 }
 
 export interface SubscribeResult {
@@ -119,27 +121,56 @@ export async function handleSubscribeRequest(
     if (createRes.ok) {
       const fromEmail = config.fromEmail?.trim() || DEFAULT_FROM_EMAIL;
       const emailContent = buildConfirmationEmail();
-      let confirmationSent = false;
-      try {
-        const sendRes = await fetchWithTimeout(
-          fetchImpl,
-          `${RESEND_API_BASE}/emails`,
-          {
+      const notifyEmail = normalizeAndValidateEmail(config.notifyEmail);
+
+      const sendConfirmation = async (): Promise<boolean> => {
+        try {
+          const sendRes = await fetchWithTimeout(
+            fetchImpl,
+            `${RESEND_API_BASE}/emails`,
+            {
+              method: "POST",
+              headers,
+              body: JSON.stringify({
+                from: fromEmail,
+                to: [email],
+                subject: emailContent.subject,
+                html: emailContent.html,
+                text: emailContent.text,
+              }),
+            }
+          );
+          return sendRes.ok;
+        } catch {
+          return false;
+        }
+      };
+
+      const sendOwnerNotification = async (): Promise<void> => {
+        if (!notifyEmail) return;
+        const notification = buildNewSubscriberNotificationEmail(email);
+        try {
+          await fetchWithTimeout(fetchImpl, `${RESEND_API_BASE}/emails`, {
             method: "POST",
             headers,
             body: JSON.stringify({
               from: fromEmail,
-              to: [email],
-              subject: emailContent.subject,
-              html: emailContent.html,
-              text: emailContent.text,
+              to: [notifyEmail],
+              subject: notification.subject,
+              html: notification.html,
+              text: notification.text,
             }),
-          }
-        );
-        confirmationSent = sendRes.ok;
-      } catch {
-        confirmationSent = false;
-      }
+          });
+        } catch {
+          // Best-effort owner notification; never fail the user's signup.
+        }
+      };
+
+      const [confirmationSent] = await Promise.all([
+        sendConfirmation(),
+        sendOwnerNotification(),
+      ]);
+
       return {
         status: 200,
         body: {
