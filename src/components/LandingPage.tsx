@@ -15,6 +15,7 @@ import {
 } from "../engine/compiler";
 import { GuardrailEngine, type Invariant } from "../runtime/guardrail";
 import { type StudioPhase } from "../mcp/useMcpAppBridge";
+import { type DocSectionId } from "./docsMeta";
 import { version as PACKAGE_VERSION } from "../../package.json";
 import phase1Screenshot from "../../docs/screenshots/phase1-typed-nl.png";
 import phase3Screenshot from "../../docs/screenshots/phase3-guardrails.png";
@@ -30,6 +31,7 @@ const SENDER_CONTACT_EMAIL = "hello@railspec.dev";
 
 interface LandingPageProps {
   onOpenStudio: (phase?: StudioPhase) => void;
+  onOpenDocs: (section?: DocSectionId) => void;
 }
 
 const DEMO_RAW = "Notify active users when their trial is almost over.";
@@ -535,7 +537,7 @@ function handleTabListKeyDown<T extends string>(
   }
 }
 
-export function LandingPage({ onOpenStudio }: LandingPageProps) {
+export function LandingPage({ onOpenStudio, onOpenDocs }: LandingPageProps) {
   const [lockedIds, setLockedIds] = useState<string[]>(["bind-1"]);
   const [selectedBindingId, setSelectedBindingId] = useState<string>("bind-2");
   const [outputTab, setOutputTab] = useState<OutputFormat>("yaml");
@@ -695,6 +697,18 @@ export function LandingPage({ onOpenStudio }: LandingPageProps) {
               <li>
                 <a href="#pricing" className="whitespace-nowrap hover:text-zinc-100 transition">
                   Pricing
+                </a>
+              </li>
+              <li>
+                <a
+                  href="/docs"
+                  onClick={(e) => {
+                    e.preventDefault();
+                    onOpenDocs("overview");
+                  }}
+                  className="whitespace-nowrap font-medium text-indigo-300 hover:text-indigo-200 transition"
+                >
+                  Docs
                 </a>
               </li>
             </ul>
@@ -1752,6 +1766,112 @@ export function LandingPage({ onOpenStudio }: LandingPageProps) {
           </div>
         </section>
 
+        {/* Documentation Hub Section */}
+        <section
+          id="docs"
+          className="border-y border-zinc-800/80 bg-zinc-900/20 py-20 sm:py-24"
+        >
+          <div className="mx-auto max-w-6xl px-4 sm:px-6 lg:px-8">
+            <div className="flex flex-col items-start justify-between gap-4 sm:flex-row sm:items-end">
+              <div>
+                <p className="font-mono text-xs font-semibold uppercase tracking-wider text-indigo-400">
+                  Documentation
+                </p>
+                <h2 className="mt-2 text-3xl font-bold tracking-tight text-white sm:text-4xl">
+                  Everything explained in detail
+                </h2>
+                <p className="mt-3 max-w-2xl text-sm sm:text-base text-zinc-400">
+                  Dive into the complete{" "}
+                  <code className="font-mono text-indigo-300">intent.yaml</code>{" "}
+                  schema, guardrail operators, CLI flags, MCP server tools,
+                  drift &amp; <code className="font-mono text-indigo-300">diff-gate</code>,
+                  and team policy packs.
+                </p>
+              </div>
+              <a
+                href="/docs"
+                onClick={(e) => {
+                  e.preventDefault();
+                  onOpenDocs("overview");
+                }}
+                className="inline-flex min-h-10 shrink-0 items-center gap-1.5 rounded-xl border border-indigo-500/40 bg-indigo-500/10 px-4 py-2 text-xs font-semibold text-indigo-300 hover:bg-indigo-500/20 transition"
+              >
+                <span>Open Full Docs</span>
+                <span aria-hidden="true">→</span>
+              </a>
+            </div>
+
+            <div className="mt-10 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+              {(
+                [
+                  {
+                    id: "intent-yaml",
+                    tag: "IR v0.1 / v0.2",
+                    title: "intent.yaml Schema",
+                    desc: "Top-level fields, intent.entrypoint, bindings[], assertions[], invariants[], and repo vs. per-feature layouts.",
+                  },
+                  {
+                    id: "guardrails",
+                    tag: "Runtime",
+                    title: "Deterministic Guardrails",
+                    desc: "All 16 operators, token-aware !invokes shell rules, conditional when clauses, portable tool groups, and severity.",
+                  },
+                  {
+                    id: "cli",
+                    tag: "Terminal & CI",
+                    title: "CLI Reference",
+                    desc: "Every railspec command and flag: init, validate, compile, guard, hook, drift, diff-gate, verify, rollback, and studio.",
+                  },
+                  {
+                    id: "mcp-and-agents",
+                    tag: "Agents",
+                    title: "MCP Server & Proxy",
+                    desc: "All 13 railspec-mcp tools, embedded MCP App Studio side pane, and wrapping any stdio MCP server with --enforce-only.",
+                  },
+                  {
+                    id: "drift-and-diff-gate",
+                    tag: "Verification",
+                    title: "Drift, Tests & diff-gate",
+                    desc: "Vitest/pytest compilation with @railspec-generated SHA-256 headers, Tier 1/2 drift checks, and anti-tampering CI gates.",
+                  },
+                  {
+                    id: "packs-waivers-audit",
+                    tag: "Teams",
+                    title: "Packs, Waivers & Audit",
+                    desc: "Shared kind: pack baselines via extends: and intent.lock.yaml, Ed25519 waivers, and client-side redacted audit spools.",
+                  },
+                ] as const
+              ).map((card) => (
+                <a
+                  key={card.id}
+                  href={`/docs/${card.id}`}
+                  onClick={(e) => {
+                    e.preventDefault();
+                    onOpenDocs(card.id);
+                  }}
+                  className="group flex flex-col justify-between rounded-2xl border border-zinc-800/90 bg-zinc-950/70 p-5 hover:border-indigo-500/40 hover:bg-zinc-900/60 transition"
+                >
+                  <div>
+                    <span className="inline-flex rounded-full border border-zinc-800 bg-zinc-900 px-2.5 py-0.5 font-mono text-[11px] text-indigo-300">
+                      {card.tag}
+                    </span>
+                    <h3 className="mt-3 text-base font-semibold text-zinc-100 group-hover:text-white">
+                      {card.title}
+                    </h3>
+                    <p className="mt-1.5 text-xs leading-relaxed text-zinc-400">
+                      {card.desc}
+                    </p>
+                  </div>
+                  <div className="mt-4 inline-flex items-center gap-1 text-xs font-medium text-indigo-400 group-hover:text-indigo-300">
+                    <span>Read guide</span>
+                    <span aria-hidden="true">→</span>
+                  </div>
+                </a>
+              ))}
+            </div>
+          </div>
+        </section>
+
         {/* Final Open-Source CTA */}
         <section className="py-20 sm:py-24">
           <div className="mx-auto max-w-4xl px-4 text-center sm:px-6 lg:px-8">
@@ -1815,6 +1935,18 @@ export function LandingPage({ onOpenStudio }: LandingPageProps) {
 
           <nav aria-label="Footer">
             <ul className="flex flex-wrap items-center gap-5 text-zinc-400">
+              <li>
+                <a
+                  href="/docs"
+                  onClick={(e) => {
+                    e.preventDefault();
+                    onOpenDocs("overview");
+                  }}
+                  className="hover:text-zinc-200 transition"
+                >
+                  Docs
+                </a>
+              </li>
               <li>
                 <a
                   href={GITHUB_URL}

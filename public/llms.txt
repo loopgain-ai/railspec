@@ -7,6 +7,7 @@ Describe a feature in plain English, and your coding agent maps fuzzy phrases to
 ## Key Links
 
 - Website: https://railspec.dev/
+- Documentation: https://railspec.dev/docs (also in repo at docs/README.md)
 - Interactive Web Studio (Offline Demo Mode, no API key required): https://railspec.dev/studio
 - GitHub Repository: https://github.com/loopgain-ai/railspec
 - npm Package: https://www.npmjs.com/package/railspec
