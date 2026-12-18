@@ -11,7 +11,7 @@
 
 **Your AGENTS.md rules are suggestions an agent can forget. RailSpec turns them into a contract it can't.**
 
-**Website:** [railspec.dev](https://railspec.dev) · **Interactive Studio (no sign-in required):** [railspec.dev/studio](https://railspec.dev/studio)
+**Website:** [railspec.dev](https://railspec.dev) · **Docs:** [railspec.dev/docs](https://railspec.dev/docs) · **Interactive Studio (no sign-in required):** [railspec.dev/studio](https://railspec.dev/studio)
 
 Describe a feature in plain English, and your coding agent maps the fuzzy words to your real schema and works out the edge cases with you in one diffable, Zod-validated `intent.yaml`. **RailSpec** compiles that into Vitest or pytest tests, blocks rule-breaking tool calls and test tampering (`diff-gate`) before they run with deterministic guardrails (no LLM in the loop), and flags drift between spec and code in CI. The Executable Intent Studio lets you see and edit all of it visually.
 
@@ -79,6 +79,20 @@ invariants:
 ```
 
 *(Full example: [`examples/trial-expiry-notifier.intent.yaml`](examples/trial-expiry-notifier.intent.yaml))*
+
+---
+
+## Documentation
+
+Read the full reference documentation online at **[railspec.dev/docs](https://railspec.dev/docs)** or browse the Markdown guides directly in [`docs/`](docs/README.md):
+
+| Guide | What It Covers |
+| --- | --- |
+| **[`intent.yaml` Schema Reference](docs/intent-yaml.md)** · ([web](https://railspec.dev/docs/intent-yaml)) | Complete IR v0.1 / v0.2 reference: `intent`, `bindings[]`, `assertions[]`, `invariants[]`, `entrypoint`, `layout`, and repo vs. per-feature specs. |
+| **[Deterministic Guardrails](docs/guardrails.md)** · ([web](https://railspec.dev/docs/guardrails)) | Rule DSL (`<field> <op> <value>`), all 16 operators, token-aware `!invokes`, conditional `when`, `required`, portable `tools` groups (`shell`, `file_write`, `file_read`), and `on_violation` severity. |
+| **[CLI, MCP Server & Agent Setup](docs/cli-and-mcp.md)** · ([web](https://railspec.dev/docs/cli)) | Every `railspec` CLI command & flag, all 13 `railspec-mcp` tools, upstream MCP proxy mode, local Studio server, and agent integrations. |
+| **[Drift, Test Compilation & `diff-gate`](docs/drift-and-verification.md)** · ([web](https://railspec.dev/docs/drift-and-diff-gate)) | Compiling Vitest/pytest/Markdown, `@railspec-generated` provenance headers, Tier 1 & Tier 2 drift checks, anti-tampering `diff-gate`, and `verify`/`rollback` checkpoints. |
+| **[Policy Packs, Signed Waivers & Audit Logs](docs/packs-waivers-audit.md)** · ([web](https://railspec.dev/docs/packs-waivers-audit)) | Reusable `kind: pack` baselines via `extends:` and `intent.lock.yaml`, audited `overrides[]`, Ed25519 waivers, and client-side redacted audit spools. |
 
 ---
 
