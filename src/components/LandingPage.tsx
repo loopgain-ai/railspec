@@ -1,6 +1,7 @@
 import {
   type FormEvent,
   type KeyboardEvent,
+  type ReactNode,
   useCallback,
   useMemo,
   useRef,
@@ -34,63 +35,257 @@ interface LandingPageProps {
   onOpenDocs: (section?: DocSectionId) => void;
 }
 
-const DEMO_RAW = "Notify active users when their trial is almost over.";
+type DemoSpecId = "trial-expiry-notifier" | "refund-approval";
 
-const DEMO_SCHEMA = `CREATE TABLE users (
+interface DemoSuggestion {
+  label: string;
+  type: Binding["type"];
+  schema_ref?: string;
+  definition: string;
+  recommended?: boolean;
+}
+
+interface DemoIssue {
+  id: string;
+  phrase: string;
+  start: number;
+  end: number;
+  reason: string;
+  suggestions: DemoSuggestion[];
+}
+
+interface DemoSpecConfig {
+  id: DemoSpecId;
+  label: string;
+  raw: string;
+  schema: string;
+  issues: DemoIssue[];
+  initialBoundIds: string[];
+  initialSelectedIssueId: string;
+  assertions: IntentGraph["assertions"];
+  invariants: Invariant[];
+}
+
+const DEMO_SPECS: DemoSpecConfig[] = [
+  {
+    id: "trial-expiry-notifier",
+    label: "Trial Expiry Notifier",
+    raw: "Notify active users when their trial is almost over.",
+    schema: `CREATE TABLE users (
   id UUID PRIMARY KEY,
   status TEXT,
   last_login_at TIMESTAMP,
   trial_ends_at TIMESTAMP
-);`;
-
-const DEMO_BINDINGS: Binding[] = [
-  {
-    id: "bind-1",
-    phrase: "Notify",
-    start: 0,
-    end: 6,
-    type: "action",
-    schema_ref: "email.send_template",
-    definition: "template='trial_ending_v2', dedupe_key=user_id+':trial_48h'",
+);`,
+    issues: [
+      {
+        id: "bind-1",
+        phrase: "Notify",
+        start: 0,
+        end: 6,
+        reason: "Channel, template, and deduplication are unspecified.",
+        suggestions: [
+          {
+            label: "Send transactional email (deduped)",
+            type: "action",
+            schema_ref: "email.send_template",
+            definition:
+              "template='trial_ending_v2', dedupe_key=user_id+':trial_48h'",
+            recommended: true,
+          },
+          {
+            label: "In-app banner + push",
+            type: "action",
+            schema_ref: "notifications.dispatch",
+            definition: "channels=['in_app', 'push'], priority='normal'",
+          },
+        ],
+      },
+      {
+        id: "bind-2",
+        phrase: "active users",
+        start: 7,
+        end: 19,
+        reason: '"Active" has no time window or status filter.',
+        suggestions: [
+          {
+            label: "Logged in within 7 days",
+            type: "query_filter",
+            schema_ref: "db.users.last_login_at",
+            definition:
+              "last_login_at >= NOW() - INTERVAL '7 days' AND status = 'trial'",
+            recommended: true,
+          },
+          {
+            label: "At least 1 event in 14 days",
+            type: "query_filter",
+            schema_ref: "db.events",
+            definition:
+              "COUNT(events WHERE created_at >= NOW() - INTERVAL '14 days') >= 1",
+          },
+        ],
+      },
+      {
+        id: "bind-3",
+        phrase: "almost over",
+        start: 40,
+        end: 51,
+        reason: "No exact threshold before trial expiration.",
+        suggestions: [
+          {
+            label: "Within 48 hours of expiry",
+            type: "threshold",
+            schema_ref: "db.users.trial_ends_at",
+            definition:
+              "trial_ends_at BETWEEN NOW() AND NOW() + INTERVAL '48 hours'",
+            recommended: true,
+          },
+          {
+            label: "Exactly 3 days remaining",
+            type: "threshold",
+            schema_ref: "db.users.trial_ends_at",
+            definition: "DATE(trial_ends_at) = CURRENT_DATE + INTERVAL '3 days'",
+          },
+        ],
+      },
+    ],
+    initialBoundIds: ["bind-1"],
+    initialSelectedIssueId: "bind-2",
+    assertions: [
+      {
+        id: "edge-01",
+        scenario: "User already upgraded to a paid plan",
+        binding_id: "bind-2",
+        input: {
+          status: "active_paid",
+          last_login_at: "-2h",
+          trial_ends_at: "+24h",
+        },
+        expected: {
+          action: "skip",
+          reason: "already_paid",
+        },
+      },
+    ],
+    invariants: [
+      {
+        id: "inv-01",
+        rule: "batch_size <= 500",
+        tools: ["email.send_template"],
+        on_violation: "halt_and_alert",
+      },
+      {
+        id: "inv-02",
+        rule: "command !invokes 'git push --force'",
+        tools: ["shell"],
+        on_violation: "block_call",
+      },
+    ],
   },
   {
-    id: "bind-2",
-    phrase: "active users",
-    start: 7,
-    end: 19,
-    type: "query_filter",
-    schema_ref: "db.users.last_login_at",
-    definition:
-      "last_login_at >= NOW() - INTERVAL '7 days' AND status = 'trial'",
-  },
-  {
-    id: "bind-3",
-    phrase: "almost over",
-    start: 40,
-    end: 51,
-    type: "threshold",
-    schema_ref: "db.users.trial_ends_at",
-    definition:
-      "trial_ends_at BETWEEN NOW() AND NOW() + INTERVAL '48 hours'",
+    id: "refund-approval",
+    label: "Refund Policy",
+    raw: "Flag large refunds immediately for finance review.",
+    schema: `interface Payment {
+  id: string;
+  amount_cents: number;
+  currency: 'USD' | 'CAD';
+}`,
+    issues: [
+      {
+        id: "ref-1",
+        phrase: "large refunds",
+        start: 5,
+        end: 18,
+        reason: "No dollar threshold defined.",
+        suggestions: [
+          {
+            label: "Over $250 USD",
+            type: "threshold",
+            schema_ref: "payments.amount_cents",
+            definition: "amount_cents > 25000 AND currency = 'USD'",
+            recommended: true,
+          },
+          {
+            label: "Over 50% of order total",
+            type: "threshold",
+            schema_ref: "orders.total_cents",
+            definition: "refund_cents > (order_total_cents * 0.5)",
+          },
+        ],
+      },
+      {
+        id: "ref-2",
+        phrase: "immediately",
+        start: 19,
+        end: 30,
+        reason: "Unclear whether synchronous or queued SLA.",
+        suggestions: [
+          {
+            label: "Async queue (< 60s SLA)",
+            type: "threshold",
+            definition: "execution_mode='async', max_delay_seconds=60",
+            recommended: true,
+          },
+          {
+            label: "Synchronous (< 2s timeout)",
+            type: "threshold",
+            definition: "execution_mode='sync', timeout_ms=2000",
+          },
+        ],
+      },
+    ],
+    initialBoundIds: [],
+    initialSelectedIssueId: "ref-1",
+    assertions: [
+      {
+        id: "edge-01",
+        scenario: "Refund exceeds $250 USD threshold",
+        binding_id: "ref-1",
+        input: {
+          payment_id: "pay_9f2a",
+          amount_cents: 45000,
+          currency: "USD",
+        },
+        expected: {
+          action: "require_approval",
+          route: "finance-review",
+        },
+      },
+    ],
+    invariants: [
+      {
+        id: "inv-01",
+        rule: "amount_cents <= 25000",
+        tools: ["payments.refund"],
+        on_violation: "require_approval",
+      },
+    ],
   },
 ];
 
-const DEMO_ASSERTIONS: IntentGraph["assertions"] = [
-  {
-    id: "edge-01",
-    scenario: "User already upgraded to a paid plan",
-    binding_id: "bind-2",
-    input: {
-      status: "active_paid",
-      last_login_at: "-2h",
-      trial_ends_at: "+24h",
-    },
-    expected: {
-      action: "skip",
-      reason: "already_paid",
-    },
-  },
-];
+function buildInitialDemoBindings(): Record<DemoSpecId, Record<string, Binding>> {
+  const result = {} as Record<DemoSpecId, Record<string, Binding>>;
+  for (const spec of DEMO_SPECS) {
+    const map: Record<string, Binding> = {};
+    for (const issue of spec.issues) {
+      if (spec.initialBoundIds.includes(issue.id)) {
+        const s = issue.suggestions[0];
+        map[issue.id] = {
+          id: issue.id,
+          phrase: issue.phrase,
+          start: issue.start,
+          end: issue.end,
+          type: s.type,
+          ...(s.schema_ref ? { schema_ref: s.schema_ref } : {}),
+          definition: s.definition,
+        };
+      }
+    }
+    result[spec.id] = map;
+  }
+  return result;
+}
 
 const DEMO_INVARIANTS: Invariant[] = [
   {
@@ -249,13 +444,17 @@ const SETUP_TABS: {
     commands: `# Initialize a new intent.yaml spec in your repo
 npx railspec init
 
-# Validate schema & check for structural contract drift
+# Validate schema, check drift, and reject test-tampering diffs
 npx railspec validate --spec ./intent.yaml
 npx railspec drift --spec ./intent.yaml
+npx railspec diff-gate --spec ./intent.yaml
 
 # Compile runnable Vitest or pytest edge-case suites
 npx railspec compile --spec ./intent.yaml --format vitest
 npx railspec compile --spec ./intent.yaml --format pytest
+
+# Launch local Studio side-by-side with any terminal CLI
+npx railspec studio --spec ./intent.yaml
 
 # Evaluate a tool call deterministically
 npx railspec guard --spec ./intent.yaml \\
@@ -538,8 +737,14 @@ function handleTabListKeyDown<T extends string>(
 }
 
 export function LandingPage({ onOpenStudio, onOpenDocs }: LandingPageProps) {
-  const [lockedIds, setLockedIds] = useState<string[]>(["bind-1"]);
-  const [selectedBindingId, setSelectedBindingId] = useState<string>("bind-2");
+  const [demoSpecId, setDemoSpecId] = useState<DemoSpecId>(
+    "trial-expiry-notifier"
+  );
+  const [bindingsBySpec, setBindingsBySpec] = useState<
+    Record<DemoSpecId, Record<string, Binding>>
+  >(() => buildInitialDemoBindings());
+  const [selectedIssueId, setSelectedIssueId] = useState<string>("bind-2");
+  const [customRule, setCustomRule] = useState<string>("");
   const [outputTab, setOutputTab] = useState<OutputFormat>("yaml");
   const [selectedPresetId, setSelectedPresetId] = useState<string>("batch-over");
   const [setupTab, setSetupTab] = useState<SetupTabId>("cli");
@@ -547,6 +752,73 @@ export function LandingPage({ onOpenStudio, onOpenDocs }: LandingPageProps) {
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [announcement, setAnnouncement] = useState<string>("");
   const copyTimerRef = useRef<number | null>(null);
+
+  const activeDemo = useMemo(
+    () => DEMO_SPECS.find((s) => s.id === demoSpecId) ?? DEMO_SPECS[0],
+    [demoSpecId]
+  );
+
+  const currentSpecBindings = bindingsBySpec[activeDemo.id] ?? {};
+
+  const selectDemoSpec = useCallback((nextId: DemoSpecId) => {
+    setDemoSpecId(nextId);
+    const nextSpec = DEMO_SPECS.find((s) => s.id === nextId) ?? DEMO_SPECS[0];
+    setSelectedIssueId(nextSpec.initialSelectedIssueId);
+    setCustomRule("");
+  }, []);
+
+  const applyDemoSuggestion = useCallback(
+    (issue: DemoIssue, suggestion: DemoSuggestion) => {
+      const binding: Binding = {
+        id: issue.id,
+        phrase: issue.phrase,
+        start: issue.start,
+        end: issue.end,
+        type: suggestion.type,
+        ...(suggestion.schema_ref ? { schema_ref: suggestion.schema_ref } : {}),
+        definition: suggestion.definition,
+      };
+      setBindingsBySpec((prev) => {
+        const nextSpecMap = { ...(prev[activeDemo.id] ?? {}), [issue.id]: binding };
+        const nextUnbound = activeDemo.issues.find(
+          (i) => i.id !== issue.id && !nextSpecMap[i.id]
+        );
+        if (nextUnbound) {
+          setSelectedIssueId(nextUnbound.id);
+        }
+        return { ...prev, [activeDemo.id]: nextSpecMap };
+      });
+      setCustomRule("");
+    },
+    [activeDemo]
+  );
+
+  const applyCustomDemoRule = useCallback(
+    (issue: DemoIssue) => {
+      const trimmed = customRule.trim();
+      if (!trimmed) return;
+      const fallbackType = issue.suggestions[0]?.type ?? "custom";
+      const fallbackRef = issue.suggestions[0]?.schema_ref;
+      applyDemoSuggestion(issue, {
+        label: "Custom rule",
+        type: fallbackType,
+        ...(fallbackRef ? { schema_ref: fallbackRef } : {}),
+        definition: trimmed,
+      });
+    },
+    [applyDemoSuggestion, customRule]
+  );
+
+  const unbindDemoIssue = useCallback(
+    (issueId: string) => {
+      setBindingsBySpec((prev) => {
+        const current = { ...(prev[activeDemo.id] ?? {}) };
+        delete current[issueId];
+        return { ...prev, [activeDemo.id]: current };
+      });
+    },
+    [activeDemo.id]
+  );
 
   const copyText = useCallback(
     async (key: string, text: string, label: string) => {
@@ -570,31 +842,27 @@ export function LandingPage({ onOpenStudio, onOpenDocs }: LandingPageProps) {
     []
   );
 
-  const toggleBindingLock = useCallback((id: string) => {
-    setSelectedBindingId(id);
-    setLockedIds((prev) =>
-      prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]
-    );
-  }, []);
-
   const activeBindings = useMemo(
-    () => DEMO_BINDINGS.filter((b) => lockedIds.includes(b.id)),
-    [lockedIds]
+    () =>
+      activeDemo.issues
+        .map((i) => currentSpecBindings[i.id])
+        .filter((b): b is Binding => Boolean(b)),
+    [activeDemo.issues, currentSpecBindings]
   );
 
   const demoGraph: IntentGraph = useMemo(
     () => ({
       version: "0.1",
-      id: "trial-expiry-notifier",
+      id: activeDemo.id,
       intent: {
-        raw: DEMO_RAW,
-        schema_context: DEMO_SCHEMA,
+        raw: activeDemo.raw,
+        schema_context: activeDemo.schema,
       },
       bindings: activeBindings,
-      assertions: DEMO_ASSERTIONS,
-      invariants: DEMO_INVARIANTS.slice(0, 3),
+      assertions: activeDemo.assertions,
+      invariants: activeDemo.invariants,
     }),
-    [activeBindings]
+    [activeDemo, activeBindings]
   );
 
   const compiledOutput = useMemo(() => {
@@ -631,9 +899,10 @@ export function LandingPage({ onOpenStudio, onOpenDocs }: LandingPageProps) {
     [guardrailEngine, activePreset]
   );
 
-  const selectedBinding =
-    DEMO_BINDINGS.find((b) => b.id === selectedBindingId) ?? DEMO_BINDINGS[1];
-  const isSelectedLocked = lockedIds.includes(selectedBinding.id);
+  const selectedIssue =
+    activeDemo.issues.find((i) => i.id === selectedIssueId) ??
+    activeDemo.issues[0];
+  const selectedBoundValue = currentSpecBindings[selectedIssue.id];
 
   const activeSetup =
     SETUP_TABS.find((t) => t.id === setupTab) ?? SETUP_TABS[0];
@@ -794,7 +1063,7 @@ export function LandingPage({ onOpenStudio, onOpenDocs }: LandingPageProps) {
                 <code className="rounded bg-zinc-900 px-1.5 py-0.5 font-mono text-sm text-indigo-300 border border-zinc-800">
                   intent.yaml
                 </code>
-                . RailSpec compiles it into Vitest or pytest tests, blocks rule-breaking tool calls before they run, and flags drift between spec and code in CI.
+                . RailSpec compiles it into Vitest or pytest tests, blocks rule-breaking tool calls and test tampering before they run, and flags drift between spec and code in CI.
               </p>
 
               {/* Primary CTAs */}
@@ -863,149 +1132,226 @@ export function LandingPage({ onOpenStudio, onOpenDocs }: LandingPageProps) {
             {/* Live Interactive Hero Workbench: Typed NL -> Compiled Artifacts */}
             <div className="mt-14 rounded-2xl border border-zinc-800 bg-zinc-900/75 shadow-2xl shadow-black/60 backdrop-blur-sm overflow-hidden">
               <div className="flex flex-wrap items-center justify-between gap-3 border-b border-zinc-800 bg-zinc-900/95 px-4 py-3 sm:px-5">
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
                   <span className="h-2.5 w-2.5 rounded-full bg-rose-500/80" aria-hidden="true" />
                   <span className="h-2.5 w-2.5 rounded-full bg-amber-400/80" aria-hidden="true" />
                   <span className="h-2.5 w-2.5 rounded-full bg-emerald-400/80" aria-hidden="true" />
-                  <span className="ml-2 font-mono text-xs text-zinc-400">
-                    Live IR Compiler · Click any phrase to toggle its typed binding
+                  <span className="ml-1 rounded-full border border-indigo-500/30 bg-indigo-500/10 px-2 py-0.5 font-mono text-[10px] uppercase tracking-wider text-indigo-300">
+                    Interactive Demo
                   </span>
+                  <div
+                    role="group"
+                    aria-label="Example specs"
+                    className="inline-flex items-center rounded-lg border border-zinc-800 bg-zinc-950 p-0.5"
+                  >
+                    {DEMO_SPECS.map((spec) => {
+                      const active = spec.id === activeDemo.id;
+                      return (
+                        <button
+                          key={spec.id}
+                          type="button"
+                          aria-pressed={active}
+                          onClick={() => selectDemoSpec(spec.id)}
+                          className={`rounded-md px-2.5 py-1 text-[11px] font-medium transition cursor-pointer ${
+                            active
+                              ? "bg-zinc-800 text-white"
+                              : "text-zinc-400 hover:text-zinc-200"
+                          }`}
+                        >
+                          {spec.label}
+                        </button>
+                      );
+                    })}
+                  </div>
                 </div>
                 <span
                   className={`font-mono text-[11px] ${
-                    activeBindings.length === DEMO_BINDINGS.length
+                    activeBindings.length === activeDemo.issues.length
                       ? "text-emerald-400"
                       : "text-amber-300"
                   }`}
                 >
-                  {activeBindings.length}/{DEMO_BINDINGS.length} phrases locked
+                  {activeBindings.length}/{activeDemo.issues.length} phrases bound
                 </span>
               </div>
 
               <div className="grid lg:grid-cols-2 divide-y lg:divide-y-0 lg:divide-x divide-zinc-800">
-                {/* Left: Interactive Typed NL Sentence & Binding Inspector */}
-                <div className="p-5 sm:p-6 flex flex-col justify-between gap-6">
+                {/* Left: Interactive Typed NL Sentence & Studio-style Resolution Card */}
+                <div className="p-5 sm:p-6 flex flex-col justify-between gap-4">
                   <div>
                     <div className="flex items-center justify-between gap-2 mb-3">
                       <span className="font-mono text-[11px] uppercase tracking-wider text-zinc-400">
-                        Phase 1 · Natural Language Intent
+                        Phase 1 · Plain-English Intent (Example)
                       </span>
                       <span className="text-xs text-zinc-500">
-                        Click tokens to bind / unbind
+                        Click a phrase to resolve
                       </span>
                     </div>
 
                     <div className="rounded-xl border border-zinc-800 bg-zinc-950/90 p-4 sm:p-5 text-lg sm:text-xl leading-relaxed text-zinc-100">
-                      {(() => {
-                        const notifyLocked = lockedIds.includes("bind-1");
-                        const usersLocked = lockedIds.includes("bind-2");
-                        const almostLocked = lockedIds.includes("bind-3");
-                        return (
-                          <p>
-                            <button
-                              type="button"
-                              onClick={() => toggleBindingLock("bind-1")}
-                              className={`inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-left transition cursor-pointer ${
-                                notifyLocked
-                                  ? "bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 hover:border-emerald-400"
-                                  : "underline decoration-wavy decoration-amber-400 underline-offset-4 text-amber-200 hover:bg-amber-400/15"
-                              }`}
-                            >
-                              {notifyLocked && (
-                                <span className="text-xs" aria-hidden="true">
-                                  ✓
+                      <p>
+                        {(() => {
+                          const nodes: ReactNode[] = [];
+                          let cursor = 0;
+                          for (const issue of activeDemo.issues) {
+                            if (issue.start > cursor) {
+                              nodes.push(
+                                <span key={`txt-${cursor}`}>
+                                  {activeDemo.raw.slice(cursor, issue.start)}
                                 </span>
-                              )}
-                              <span>Notify</span>
-                            </button>{" "}
-                            <button
-                              type="button"
-                              onClick={() => toggleBindingLock("bind-2")}
-                              className={`inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-left transition cursor-pointer ${
-                                usersLocked
-                                  ? "bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 hover:border-emerald-400"
-                                  : "underline decoration-wavy decoration-amber-400 underline-offset-4 text-amber-200 hover:bg-amber-400/15"
-                              }`}
-                            >
-                              {usersLocked && (
-                                <span className="text-xs" aria-hidden="true">
-                                  ✓
-                                </span>
-                              )}
-                              <span>active users</span>
-                            </button>{" "}
-                            when their trial is{" "}
-                            <button
-                              type="button"
-                              onClick={() => toggleBindingLock("bind-3")}
-                              className={`inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-left transition cursor-pointer ${
-                                almostLocked
-                                  ? "bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 hover:border-emerald-400"
-                                  : "underline decoration-wavy decoration-amber-400 underline-offset-4 text-amber-200 hover:bg-amber-400/15"
-                              }`}
-                            >
-                              {almostLocked && (
-                                <span className="text-xs" aria-hidden="true">
-                                  ✓
-                                </span>
-                              )}
-                              <span>almost over</span>
-                            </button>
-                            .
-                          </p>
-                        );
-                      })()}
+                              );
+                            }
+                            const isBound = Boolean(currentSpecBindings[issue.id]);
+                            const isSelected = selectedIssue.id === issue.id;
+                            nodes.push(
+                              <button
+                                key={issue.id}
+                                type="button"
+                                onClick={() => {
+                                  setSelectedIssueId(issue.id);
+                                  setCustomRule("");
+                                }}
+                                className={`inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-left transition cursor-pointer ${
+                                  isBound
+                                    ? "bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 hover:border-emerald-400"
+                                    : "underline decoration-wavy decoration-amber-400 underline-offset-4 text-amber-200 hover:bg-amber-400/15"
+                                } ${isSelected ? "ring-2 ring-indigo-400/70" : ""}`}
+                              >
+                                {isBound && (
+                                  <span className="text-xs" aria-hidden="true">
+                                    ✓
+                                  </span>
+                                )}
+                                <span>{issue.phrase}</span>
+                              </button>
+                            );
+                            cursor = issue.end;
+                          }
+                          if (cursor < activeDemo.raw.length) {
+                            nodes.push(
+                              <span key="txt-end">
+                                {activeDemo.raw.slice(cursor)}
+                              </span>
+                            );
+                          }
+                          return nodes;
+                        })()}
+                      </p>
                     </div>
 
-                    {/* Binding Inspector Card */}
-                    <div className="mt-4 rounded-xl border border-zinc-800 bg-zinc-950/70 p-4">
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <div className="flex items-center gap-2">
-                          <span className="font-mono text-xs font-semibold text-zinc-200">
-                            &ldquo;{selectedBinding.phrase}&rdquo;
-                          </span>
-                          <span className="rounded bg-indigo-500/15 border border-indigo-500/30 px-2 py-0.5 font-mono text-[11px] text-indigo-300">
-                            {selectedBinding.type}
-                          </span>
+                    {/* Studio-style Resolution Card */}
+                    <div className="mt-4 rounded-xl border border-amber-500/30 bg-zinc-950/85 p-4 space-y-3">
+                      <div className="flex items-start justify-between gap-2">
+                        <div>
+                          <div className="text-xs font-semibold text-amber-300">
+                            Resolve &ldquo;{selectedIssue.phrase}&rdquo;
+                          </div>
+                          <p className="mt-0.5 text-xs text-zinc-400">
+                            {selectedIssue.reason}
+                          </p>
                         </div>
-                        <button
-                          type="button"
-                          onClick={() => toggleBindingLock(selectedBinding.id)}
-                          className={`font-mono text-[11px] px-2.5 py-0.5 rounded-full border transition cursor-pointer ${
-                            isSelectedLocked
-                              ? "border-emerald-500/40 bg-emerald-500/15 text-emerald-300 hover:bg-emerald-500/25"
-                              : "border-amber-500/40 bg-amber-500/15 text-amber-300 hover:bg-amber-500/25"
-                          }`}
-                        >
-                          {isSelectedLocked
-                            ? "✓ Bound to Schema"
-                            : "Ambiguous · Click to lock"}
-                        </button>
+                        {selectedBoundValue && (
+                          <button
+                            type="button"
+                            onClick={() => unbindDemoIssue(selectedIssue.id)}
+                            className="shrink-0 rounded-md border border-zinc-700 bg-zinc-900 px-2 py-1 text-[11px] text-zinc-400 hover:border-zinc-500 hover:text-zinc-200 transition cursor-pointer"
+                          >
+                            Unbind
+                          </button>
+                        )}
                       </div>
-                      <dl className="mt-3 space-y-1.5 font-mono text-xs">
-                        <div className="flex flex-wrap gap-2">
-                          <dt className="text-zinc-500">schema_ref:</dt>
-                          <dd className="text-sky-300">
-                            {selectedBinding.schema_ref}
-                          </dd>
-                        </div>
-                        <div className="flex flex-wrap gap-2">
-                          <dt className="text-zinc-500">definition:</dt>
-                          <dd className="text-zinc-300">
-                            {selectedBinding.definition}
-                          </dd>
-                        </div>
-                      </dl>
+
+                      <div className="space-y-2">
+                        {selectedIssue.suggestions.map((suggestion) => {
+                          const isChosen =
+                            selectedBoundValue?.definition ===
+                            suggestion.definition;
+                          return (
+                            <button
+                              key={suggestion.label}
+                              type="button"
+                              onClick={() =>
+                                applyDemoSuggestion(selectedIssue, suggestion)
+                              }
+                              className={`w-full text-left rounded-lg border px-3 py-2.5 transition cursor-pointer ${
+                                isChosen
+                                  ? "border-emerald-500/60 bg-emerald-500/15"
+                                  : suggestion.recommended
+                                    ? "border-emerald-500/25 bg-zinc-900/70 hover:border-emerald-500/50 hover:bg-emerald-500/10"
+                                    : "border-zinc-800 bg-zinc-900/50 hover:border-zinc-700 hover:bg-zinc-900"
+                              }`}
+                            >
+                              <div className="flex flex-wrap items-center justify-between gap-2">
+                                <div className="flex flex-wrap items-center gap-2">
+                                  <span className="text-xs font-medium text-zinc-100">
+                                    {suggestion.label}
+                                  </span>
+                                  {suggestion.recommended && (
+                                    <span className="rounded-full border border-emerald-500/40 bg-emerald-500/15 px-2 py-0.5 text-[10px] font-medium text-emerald-300">
+                                      Recommended
+                                    </span>
+                                  )}
+                                  {isChosen && (
+                                    <span className="font-mono text-[10px] text-emerald-300">
+                                      ✓ Bound
+                                    </span>
+                                  )}
+                                </div>
+                                <span className="font-mono text-[11px] text-indigo-300">
+                                  {suggestion.type}
+                                </span>
+                              </div>
+                              <div className="mt-1 font-mono text-[11px] text-zinc-400 break-all">
+                                {suggestion.definition}
+                              </div>
+                            </button>
+                          );
+                        })}
+                      </div>
+
+                      {/* Custom exact rule input */}
+                      <form
+                        onSubmit={(e) => {
+                          e.preventDefault();
+                          applyCustomDemoRule(selectedIssue);
+                        }}
+                        className="flex items-center gap-2 pt-0.5"
+                      >
+                        <input
+                          type="text"
+                          value={customRule}
+                          onChange={(e) => setCustomRule(e.target.value)}
+                          placeholder="Custom exact rule..."
+                          aria-label={`Custom exact rule for ${selectedIssue.phrase}`}
+                          className="min-w-0 flex-1 rounded-lg border border-zinc-800 bg-zinc-900/80 px-3 py-1.5 font-mono text-xs text-zinc-200 placeholder:text-zinc-500 focus:border-indigo-500/60 focus:outline-none"
+                        />
+                        <button
+                          type="submit"
+                          disabled={!customRule.trim()}
+                          className="shrink-0 rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-500 disabled:opacity-40 disabled:cursor-not-allowed transition cursor-pointer"
+                        >
+                          Bind
+                        </button>
+                      </form>
                     </div>
                   </div>
 
                   {/* Mini schema context footer */}
                   <div className="rounded-xl border border-zinc-800/80 bg-zinc-950/50 p-3.5">
-                    <div className="font-mono text-[11px] text-zinc-500 mb-1.5">
-                      Grounded in Workspace Schema
+                    <div className="flex flex-wrap items-center justify-between gap-2 mb-1.5">
+                      <span className="font-mono text-[11px] text-zinc-500">
+                        Schema Context (Demo Example)
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => onOpenStudio("p1")}
+                        className="font-mono text-[11px] text-indigo-300 hover:text-indigo-200 transition cursor-pointer"
+                      >
+                        Try your own spec in Studio →
+                      </button>
                     </div>
                     <pre className="font-mono text-xs text-zinc-400 overflow-x-auto leading-relaxed">
-                      <code>{DEMO_SCHEMA}</code>
+                      <code>{activeDemo.schema}</code>
                     </pre>
                   </div>
                 </div>
@@ -1078,7 +1424,7 @@ export function LandingPage({ onOpenStudio, onOpenDocs }: LandingPageProps) {
                   <div
                     role="tabpanel"
                     aria-labelledby={`hero-tab-${outputTab}`}
-                    className="flex-1 overflow-auto p-4 sm:p-5 max-h-[390px]"
+                    className="flex-1 overflow-auto p-4 sm:p-5 max-h-[500px]"
                   >
                     <pre className="font-mono text-xs leading-relaxed text-zinc-300 whitespace-pre">
                       <code>{compiledOutput}</code>
@@ -1737,6 +2083,18 @@ export function LandingPage({ onOpenStudio, onOpenDocs }: LandingPageProps) {
                 {
                   q: "Can teams share baseline guardrails across multiple repositories?",
                   a: "Yes. You can author reusable kind: pack specs and include them in any repo via extends:. RailSpec resolves pack inheritance deterministically, locks pack digests offline in intent.lock.yaml, and flags any baseline override (overrides[] with mandatory reasons) during drift checks and PR reviews.",
+                },
+                {
+                  q: "How do human approvals (require_approval) and signed waivers work?",
+                  a: "When an invariant triggers require_approval, approvers can issue Ed25519-signed waiver tokens scoped either once (pinned to the exact tool payload SHA-256 hash) or timeboxed (capped at 4 hours). Rules support allow_self_approval: false, offline_fallback (fail_closed or local_ask), and local revocation via railspec waiver list and railspec waiver revoke.",
+                },
+                {
+                  q: "What does the audit log record, and do secrets ever leave my machine?",
+                  a: "Guardrail decisions are redacted client-side to strip credentials (such as Bearer tokens and API keys) before writing to a bounded local spool (~/.railspec/audit-spool.jsonl), inspectable with railspec audit tail and railspec audit preview. Optional team sync flushes only redacted events via railspec audit flush.",
+                },
+                {
+                  q: "Can non-engineers review specs, and what if my IDE does not support embedded MCP Apps?",
+                  a: "RailSpec Studio includes a Plain-English Review Mode that renders definitions, edge-case decisions, and weakened-guardrail callouts without raw YAML. For terminal CLIs or IDEs without embedded MCP Apps, run npx railspec studio --spec ./intent.yaml to open a local, token-authenticated Studio in your browser.",
                 },
                 {
                   q: "How do I install RailSpec and wire it into my project?",
