@@ -1572,50 +1572,99 @@ function RailSpecLogo({ className = "w-8 h-8" }: { className?: string }) {
   return (
     <svg
       xmlns="http://www.w3.org/2000/svg"
-      viewBox="0 0 128 128"
+      viewBox="0 0 64 64"
+      fill="none"
       className={className}
       aria-hidden="true"
     >
       <defs>
         <linearGradient
-          id="docs-logo-bg"
-          x1="0%"
-          y1="0%"
-          x2="100%"
-          y2="100%"
+          id="rs-docs-bg"
+          x1="0"
+          y1="0"
+          x2="64"
+          y2="64"
+          gradientUnits="userSpaceOnUse"
         >
-          <stop offset="0%" stopColor="#1e1b4b" />
+          <stop offset="0%" stopColor="#1c1c22" />
           <stop offset="100%" stopColor="#09090b" />
         </linearGradient>
         <linearGradient
-          id="docs-logo-rail"
-          x1="0%"
-          y1="0%"
-          x2="100%"
-          y2="100%"
+          id="rs-docs-rail-l"
+          x1="16"
+          y1="48"
+          x2="38"
+          y2="15"
+          gradientUnits="userSpaceOnUse"
         >
-          <stop offset="0%" stopColor="#818cf8" />
+          <stop offset="0%" stopColor="#6366f1" />
+          <stop offset="100%" stopColor="#a5b4fc" />
+        </linearGradient>
+        <linearGradient
+          id="rs-docs-rail-r"
+          x1="29"
+          y1="48"
+          x2="51"
+          y2="15"
+          gradientUnits="userSpaceOnUse"
+        >
+          <stop offset="0%" stopColor="#4f46e5" />
           <stop offset="100%" stopColor="#34d399" />
         </linearGradient>
       </defs>
+      <rect width="64" height="64" rx="15" fill="url(#rs-docs-bg)" />
       <rect
-        width="128"
-        height="128"
-        rx="28"
-        fill="url(#docs-logo-bg)"
-        stroke="#4f46e5"
-        strokeWidth="4"
+        x="1.5"
+        y="1.5"
+        width="61"
+        height="61"
+        rx="13.5"
+        stroke="#6366f1"
+        strokeOpacity="0.45"
+        strokeWidth="1.5"
       />
-      <rect x="24" y="34" width="80" height="8" rx="4" fill="#6366f1" />
-      <rect x="24" y="86" width="80" height="8" rx="4" fill="#10b981" />
-      <path
-        d="M36 64 L54 78 L92 44"
-        fill="none"
-        stroke="url(#docs-logo-rail)"
-        strokeWidth="10"
+      <line
+        x1="17"
+        y1="40"
+        x2="30"
+        y2="40"
+        stroke="#38bdf8"
+        strokeWidth="3"
         strokeLinecap="round"
-        strokeLinejoin="round"
       />
+      <line
+        x1="22.5"
+        y1="29"
+        x2="35.5"
+        y2="29"
+        stroke="#a78bfa"
+        strokeWidth="3"
+        strokeLinecap="round"
+      />
+      <line
+        x1="31"
+        y1="20"
+        x2="44"
+        y2="20"
+        stroke="#fb7185"
+        strokeWidth="3"
+        strokeLinecap="round"
+      />
+      <path
+        d="M16 48C16 32 26 24 38 15"
+        stroke="url(#rs-docs-rail-l)"
+        strokeWidth="3.75"
+        strokeLinecap="round"
+      />
+      <path
+        d="M29 48C29 32 39 24 51 15"
+        stroke="url(#rs-docs-rail-r)"
+        strokeWidth="3.75"
+        strokeLinecap="round"
+      />
+      <circle cx="16" cy="48" r="2.75" fill="#818cf8" />
+      <circle cx="51" cy="15" r="7.5" fill="#34d399" fillOpacity="0.18" />
+      <circle cx="51" cy="15" r="4" fill="#34d399" />
     </svg>
   );
 }
