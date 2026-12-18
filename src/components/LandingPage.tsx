@@ -670,6 +670,60 @@ function NpmIcon({ className = "w-4 h-4" }: { className?: string }) {
   );
 }
 
+function DocsIcon({ className = "w-4 h-4" }: { className?: string }) {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      className={className}
+      aria-hidden="true"
+    >
+      <path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20" />
+    </svg>
+  );
+}
+
+function MenuIcon({ className = "w-4 h-4" }: { className?: string }) {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      className={className}
+      aria-hidden="true"
+    >
+      <line x1="4" y1="6" x2="20" y2="6" />
+      <line x1="4" y1="12" x2="20" y2="12" />
+      <line x1="4" y1="18" x2="20" y2="18" />
+    </svg>
+  );
+}
+
+function CloseIcon({ className = "w-4 h-4" }: { className?: string }) {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      className={className}
+      aria-hidden="true"
+    >
+      <line x1="18" y1="6" x2="6" y2="18" />
+      <line x1="6" y1="6" x2="18" y2="18" />
+    </svg>
+  );
+}
+
 function CopyIcon({ className = "w-4 h-4" }: { className?: string }) {
   return (
     <svg
@@ -751,6 +805,7 @@ export function LandingPage({ onOpenStudio, onOpenDocs }: LandingPageProps) {
   const [screenshotTab, setScreenshotTab] = useState<ScreenshotTabId>("p1");
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [announcement, setAnnouncement] = useState<string>("");
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const copyTimerRef = useRef<number | null>(null);
 
   const activeDemo = useMemo(
@@ -927,10 +982,10 @@ export function LandingPage({ onOpenStudio, onOpenDocs }: LandingPageProps) {
 
       {/* Sticky Top Header */}
       <header className="sticky top-0 z-40 border-b border-zinc-800/80 bg-zinc-950/85 backdrop-blur-md">
-        <div className="mx-auto flex max-w-7xl items-center justify-between gap-4 px-4 py-3.5 sm:px-6 lg:px-8">
+        <div className="mx-auto flex max-w-7xl items-center justify-between gap-2 sm:gap-4 px-4 py-3.5 sm:px-6 lg:px-8">
           <a
             href="#top"
-            className="flex items-center gap-2.5 text-zinc-100 hover:text-white transition"
+            className="flex shrink-0 items-center gap-2.5 text-zinc-100 hover:text-white transition"
           >
             <RailSpecLogo className="w-8 h-8 shrink-0" />
             <span className="text-base font-semibold tracking-tight">
@@ -942,7 +997,7 @@ export function LandingPage({ onOpenStudio, onOpenDocs }: LandingPageProps) {
           </a>
 
           <nav aria-label="Primary" className="hidden lg:block">
-            <ul className="flex items-center gap-6 text-sm text-zinc-400">
+            <ul className="flex items-center gap-5 xl:gap-6 text-sm text-zinc-400">
               <li>
                 <a href="#how-it-works" className="whitespace-nowrap hover:text-zinc-100 transition">
                   Architecture
@@ -968,27 +1023,27 @@ export function LandingPage({ onOpenStudio, onOpenDocs }: LandingPageProps) {
                   Pricing
                 </a>
               </li>
-              <li>
-                <a
-                  href="/docs"
-                  onClick={(e) => {
-                    e.preventDefault();
-                    onOpenDocs("overview");
-                  }}
-                  className="whitespace-nowrap font-medium text-indigo-300 hover:text-indigo-200 transition"
-                >
-                  Docs
-                </a>
-              </li>
             </ul>
           </nav>
 
-          <div className="flex shrink-0 items-center gap-2 sm:gap-2.5">
+          <div className="flex shrink-0 items-center gap-1.5 sm:gap-2.5">
+            <a
+              href="/docs"
+              onClick={(e) => {
+                e.preventDefault();
+                setMobileMenuOpen(false);
+                onOpenDocs("overview");
+              }}
+              className="inline-flex min-h-9 items-center gap-1.5 whitespace-nowrap rounded-lg border border-zinc-800 bg-zinc-900/70 px-2.5 sm:px-3 py-1.5 text-xs font-medium text-zinc-300 hover:border-zinc-700 hover:text-white transition"
+            >
+              <DocsIcon className="w-3.5 h-3.5 text-indigo-400" />
+              <span>Docs</span>
+            </a>
             <a
               href={NPM_URL}
               target="_blank"
               rel="noopener noreferrer"
-              className="inline-flex min-h-9 items-center gap-1.5 whitespace-nowrap rounded-lg border border-zinc-800 bg-zinc-900/70 px-3 py-1.5 text-xs font-medium text-zinc-300 hover:border-zinc-700 hover:text-white transition"
+              className="hidden xl:inline-flex min-h-9 items-center gap-1.5 whitespace-nowrap rounded-lg border border-zinc-800 bg-zinc-900/70 px-3 py-1.5 text-xs font-medium text-zinc-300 hover:border-zinc-700 hover:text-white transition"
             >
               <NpmIcon className="w-3.5 h-3.5 text-rose-400" />
               <span>npm</span>
@@ -997,27 +1052,99 @@ export function LandingPage({ onOpenStudio, onOpenDocs }: LandingPageProps) {
               href={GITHUB_URL}
               target="_blank"
               rel="noopener noreferrer"
-              className="inline-flex min-h-9 items-center gap-1.5 whitespace-nowrap rounded-lg border border-zinc-800 bg-zinc-900/70 px-3 py-1.5 text-xs font-medium text-zinc-300 hover:border-zinc-700 hover:text-white transition"
+              className="hidden md:inline-flex min-h-9 items-center gap-1.5 whitespace-nowrap rounded-lg border border-zinc-800 bg-zinc-900/70 px-3 py-1.5 text-xs font-medium text-zinc-300 hover:border-zinc-700 hover:text-white transition"
             >
               <GitHubIcon className="w-3.5 h-3.5" />
               <span>GitHub</span>
             </a>
             <a
               href="#updates"
-              className="inline-flex min-h-9 items-center gap-1.5 whitespace-nowrap rounded-lg border border-zinc-800 bg-zinc-900/70 px-3 py-1.5 text-xs font-medium text-zinc-300 hover:border-zinc-700 hover:text-white transition"
+              className="hidden sm:inline-flex lg:hidden xl:inline-flex min-h-9 items-center gap-1.5 whitespace-nowrap rounded-lg border border-zinc-800 bg-zinc-900/70 px-3 py-1.5 text-xs font-medium text-zinc-300 hover:border-zinc-700 hover:text-white transition"
             >
               <span>Get updates</span>
             </a>
             <button
               type="button"
-              onClick={() => onOpenStudio()}
-              className="inline-flex min-h-9 items-center gap-1.5 whitespace-nowrap rounded-lg bg-indigo-600 px-3.5 py-1.5 text-xs font-semibold text-white shadow-sm shadow-indigo-950/60 hover:bg-indigo-500 transition cursor-pointer"
+              onClick={() => {
+                setMobileMenuOpen(false);
+                onOpenStudio();
+              }}
+              className="inline-flex min-h-9 items-center gap-1.5 whitespace-nowrap rounded-lg bg-indigo-600 px-2.5 sm:px-3.5 py-1.5 text-xs font-semibold text-white shadow-sm shadow-indigo-950/60 hover:bg-indigo-500 transition cursor-pointer"
             >
-              <span>Launch Studio</span>
+              <span className="sm:hidden">Studio</span>
+              <span className="hidden sm:inline">Launch Studio</span>
               <span aria-hidden="true">→</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setMobileMenuOpen((open) => !open)}
+              aria-expanded={mobileMenuOpen}
+              aria-controls="mobile-nav-menu"
+              aria-label={mobileMenuOpen ? "Close navigation menu" : "Open navigation menu"}
+              className="inline-flex lg:hidden min-h-9 min-w-9 items-center justify-center rounded-lg border border-zinc-800 bg-zinc-900/70 text-zinc-300 hover:border-zinc-700 hover:text-white transition cursor-pointer"
+            >
+              {mobileMenuOpen ? (
+                <CloseIcon className="w-4 h-4" />
+              ) : (
+                <MenuIcon className="w-4 h-4" />
+              )}
             </button>
           </div>
         </div>
+
+        {/* Mobile Navigation Drawer */}
+        {mobileMenuOpen && (
+          <div
+            id="mobile-nav-menu"
+            className="border-t border-zinc-800/80 bg-zinc-950/95 px-4 py-4 sm:px-6 lg:hidden"
+          >
+            <nav aria-label="Mobile navigation" className="space-y-1">
+              {[
+                { href: "#how-it-works", label: "Architecture" },
+                { href: "#guardrails", label: "Guardrails" },
+                { href: "#studio-preview", label: "Studio" },
+                { href: "#quick-start", label: "Quick Start" },
+                { href: "#pricing", label: "Pricing" },
+              ].map((item) => (
+                <a
+                  key={item.href}
+                  href={item.href}
+                  onClick={() => setMobileMenuOpen(false)}
+                  className="block rounded-lg px-3 py-2 text-sm font-medium text-zinc-300 hover:bg-zinc-900 hover:text-white transition"
+                >
+                  {item.label}
+                </a>
+              ))}
+            </nav>
+            <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-zinc-800/80 pt-3">
+              <a
+                href={NPM_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-zinc-800 bg-zinc-900/70 px-3 py-1.5 text-xs font-medium text-zinc-300 hover:border-zinc-700 hover:text-white transition"
+              >
+                <NpmIcon className="w-3.5 h-3.5 text-rose-400" />
+                <span>npm</span>
+              </a>
+              <a
+                href={GITHUB_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-zinc-800 bg-zinc-900/70 px-3 py-1.5 text-xs font-medium text-zinc-300 hover:border-zinc-700 hover:text-white transition"
+              >
+                <GitHubIcon className="w-3.5 h-3.5" />
+                <span>GitHub</span>
+              </a>
+              <a
+                href="#updates"
+                onClick={() => setMobileMenuOpen(false)}
+                className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-zinc-800 bg-zinc-900/70 px-3 py-1.5 text-xs font-medium text-zinc-300 hover:border-zinc-700 hover:text-white transition"
+              >
+                <span>Get updates</span>
+              </a>
+            </div>
+          </div>
+        )}
       </header>
 
       <main id="top">
@@ -1177,9 +1304,9 @@ export function LandingPage({ onOpenStudio, onOpenDocs }: LandingPageProps) {
 
               <div className="grid lg:grid-cols-2 divide-y lg:divide-y-0 lg:divide-x divide-zinc-800">
                 {/* Left: Interactive Typed NL Sentence & Studio-style Resolution Card */}
-                <div className="p-5 sm:p-6 flex flex-col justify-between gap-4">
+                <div className="min-w-0 p-5 sm:p-6 flex flex-col justify-between gap-4">
                   <div>
-                    <div className="flex items-center justify-between gap-2 mb-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
                       <span className="font-mono text-[11px] uppercase tracking-wider text-zinc-400">
                         Phase 1 · Plain-English Intent (Example)
                       </span>
@@ -1357,7 +1484,7 @@ export function LandingPage({ onOpenStudio, onOpenDocs }: LandingPageProps) {
                 </div>
 
                 {/* Right: Live Compiled Output Tabs */}
-                <div className="flex flex-col bg-zinc-950/80">
+                <div className="min-w-0 flex flex-col bg-zinc-950/80">
                   <div className="flex items-center justify-between gap-2 border-b border-zinc-800 px-4">
                     <div
                       role="tablist"
@@ -1370,7 +1497,7 @@ export function LandingPage({ onOpenStudio, onOpenDocs }: LandingPageProps) {
                           setOutputTab
                         )
                       }
-                      className="flex items-center gap-1 overflow-x-auto"
+                      className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto"
                     >
                       {OUTPUT_TABS.map((tab) => {
                         const selected = outputTab === tab.id;
@@ -1405,7 +1532,7 @@ export function LandingPage({ onOpenStudio, onOpenDocs }: LandingPageProps) {
                         )
                       }
                       aria-label={`Copy compiled ${outputTab} output`}
-                      className="inline-flex min-h-8 items-center gap-1.5 rounded-md border border-zinc-800 bg-zinc-900 px-2.5 py-1 text-xs text-zinc-300 hover:border-zinc-700 hover:text-white transition cursor-pointer"
+                      className="inline-flex min-h-8 shrink-0 items-center gap-1.5 rounded-md border border-zinc-800 bg-zinc-900 px-2.5 py-1 text-xs text-zinc-300 hover:border-zinc-700 hover:text-white transition cursor-pointer"
                     >
                       {copiedKey === `hero-output-${outputTab}` ? (
                         <>
