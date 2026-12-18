@@ -278,6 +278,31 @@ export function buildConfirmationEmail(): ConfirmationEmailContent {
   });
 }
 
+export function buildNewSubscriberNotificationEmail(
+  subscriberEmail: string
+): EmailContent {
+  return buildRailSpecEmailLayout({
+    subject: `New RailSpec subscriber: ${subscriberEmail}`,
+    badgeText: "NEW SIGNUP",
+    heading: "New RailSpec subscriber",
+    introText: `${subscriberEmail} just subscribed to RailSpec updates on railspec.dev.`,
+    sectionLabel: "SIGNUP DETAILS",
+    highlights: [
+      {
+        title: "Subscriber",
+        detail: subscriberEmail,
+      },
+      {
+        title: "Source",
+        detail: "railspec.dev landing page (/api/subscribe)",
+      },
+    ],
+    ctaLabel: "Open Resend Audience",
+    ctaUrl: "https://resend.com/audiences",
+    includeBroadcastUnsubscribe: false,
+  });
+}
+
 export function buildReleaseUpdateEmail(
   input: ReleaseUpdateEmailInput
 ): EmailContent {

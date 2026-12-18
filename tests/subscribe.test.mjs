@@ -260,3 +260,94 @@ test("buildReleaseUpdateEmail reuses the RailSpec layout with broadcast unsubscr
   });
   assert.doesNotMatch(preview.html, /\{\{\{RESEND_UNSUBSCRIBE_URL\}\}\}/);
 });
+
+test("subscribe handler sends owner notification when notifyEmail is configured and isolates failures", async () => {
+  const { handleSubscribeRequest } = await loadTsModule("server/subscribe.ts");
+
+  // Happy path: creates contact, sends subscriber confirmation AND owner alert
+  const calls = [];
+  const okFetch = async (url, init) => {
+    calls.push({ url, body: init.body ? JSON.parse(init.body) : null });
+    return new Response(JSON.stringify({ id: "ok" }), { status: 200 });
+  };
+
+  const res = await handleSubscribeRequest(
+    { email: "newdev@example.com" },
+    {
+      apiKey: "re_live_key",
+      segmentId: "seg_railspec",
+      notifyEmail: "Owner@RailSpec.dev ",
+    },
+    okFetch
+  );
+  assert.equal(res.status, 200);
+  assert.equal(res.body.ok, true);
+  assert.equal(calls.length, 3);
+  const emailCalls = calls.filter((c) => c.url === "https://api.resend.com/emails");
+  assert.equal(emailCalls.length, 2);
+  const ownerAlert = emailCalls.find((c) =>
+    c.body.to.includes("owner@railspec.dev")
+  );
+  assert.ok(ownerAlert, "expected owner notification email");
+  assert.equal(ownerAlert.body.subject, "New RailSpec subscriber: newdev@example.com");
+  assert.match(ownerAlert.body.html, /newdev@example\.com/);
+  assert.match(ownerAlert.body.text, /newdev@example\.com/);
+
+  // Owner notification failure must NOT break signup or confirmation message
+  const failingNotifyFetch = async (url, init) => {
+    const parsed = init.body ? JSON.parse(init.body) : null;
+    if (
+      url === "https://api.resend.com/emails" &&
+      parsed?.to?.includes("owner@railspec.dev")
+    ) {
+      throw new Error("Simulated network error");
+    }
+    return new Response(JSON.stringify({ id: "ok" }), { status: 200 });
+  };
+  const partialRes = await handleSubscribeRequest(
+    { email: "resilient@example.com" },
+    {
+      apiKey: "re_live_key",
+      segmentId: "seg_railspec",
+      notifyEmail: "owner@railspec.dev",
+    },
+    failingNotifyFetch
+  );
+  assert.equal(partialRes.status, 200);
+  assert.match(String(partialRes.body.message), /confirmation email/i);
+
+  // api/subscribe Fetch adapter forwards RESEND_NOTIFY_EMAIL
+  const { handleFetch, resetSubscribeRateLimitForTests } = await loadTsModule(
+    "api/subscribe.ts"
+  );
+  resetSubscribeRateLimitForTests();
+  const adapterCalls = [];
+  const adapterFetch = async (url, init) => {
+    adapterCalls.push({ url, body: init.body ? JSON.parse(init.body) : null });
+    return new Response(JSON.stringify({ id: "ok" }), { status: 200 });
+  };
+  const adapterRes = await handleFetch(
+    new Request("https://railspec.dev/api/subscribe", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "cf-connecting-ip": "203.0.113.99",
+      },
+      body: JSON.stringify({ email: "via-api@example.com" }),
+    }),
+    {
+      RESEND_API_KEY: "re_test",
+      RESEND_SEGMENT_ID: "seg_test",
+      RESEND_NOTIFY_EMAIL: "alerts@railspec.dev",
+    },
+    adapterFetch
+  );
+  assert.equal(adapterRes.status, 200);
+  assert.ok(
+    adapterCalls.some(
+      (c) =>
+        c.url === "https://api.resend.com/emails" &&
+        c.body?.to?.includes("alerts@railspec.dev")
+    )
+  );
+});
