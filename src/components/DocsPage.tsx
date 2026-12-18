@@ -74,8 +74,8 @@ export default function DocsPage({
     <div className="min-h-screen bg-zinc-950 text-zinc-100 selection:bg-indigo-500/30 selection:text-indigo-100">
       {/* Top Header */}
       <header className="sticky top-0 z-40 border-b border-zinc-800/80 bg-zinc-950/90 backdrop-blur-md">
-        <div className="mx-auto flex max-w-7xl items-center justify-between gap-4 px-4 py-3.5 sm:px-6 lg:px-8">
-          <div className="flex items-center gap-3">
+        <div className="mx-auto flex max-w-7xl items-center justify-between gap-2 sm:gap-4 px-4 py-3.5 sm:px-6 lg:px-8">
+          <div className="flex min-w-0 shrink-0 items-center gap-2 sm:gap-3">
             <button
               type="button"
               onClick={onBackToHome}
@@ -97,11 +97,11 @@ export default function DocsPage({
             </span>
           </div>
 
-          <div className="flex items-center gap-2 sm:gap-2.5">
+          <div className="flex shrink-0 items-center gap-1.5 sm:gap-2.5">
             <button
               type="button"
               onClick={onBackToHome}
-              className="hidden sm:inline-flex min-h-9 items-center rounded-lg border border-zinc-800 bg-zinc-900/70 px-3 py-1.5 text-xs font-medium text-zinc-300 hover:border-zinc-700 hover:text-white transition cursor-pointer"
+              className="hidden sm:inline-flex min-h-9 items-center whitespace-nowrap rounded-lg border border-zinc-800 bg-zinc-900/70 px-3 py-1.5 text-xs font-medium text-zinc-300 hover:border-zinc-700 hover:text-white transition cursor-pointer"
             >
               Home
             </button>
@@ -109,7 +109,7 @@ export default function DocsPage({
               href={NPM_URL}
               target="_blank"
               rel="noopener noreferrer"
-              className="hidden md:inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-zinc-800 bg-zinc-900/70 px-3 py-1.5 text-xs font-medium text-zinc-300 hover:border-zinc-700 hover:text-white transition"
+              className="hidden md:inline-flex min-h-9 items-center gap-1.5 whitespace-nowrap rounded-lg border border-zinc-800 bg-zinc-900/70 px-3 py-1.5 text-xs font-medium text-zinc-300 hover:border-zinc-700 hover:text-white transition"
             >
               npm
             </a>
@@ -117,14 +117,14 @@ export default function DocsPage({
               href={`${GITHUB_URL}/tree/main/docs`}
               target="_blank"
               rel="noopener noreferrer"
-              className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-zinc-800 bg-zinc-900/70 px-3 py-1.5 text-xs font-medium text-zinc-300 hover:border-zinc-700 hover:text-white transition"
+              className="hidden sm:inline-flex min-h-9 items-center gap-1.5 whitespace-nowrap rounded-lg border border-zinc-800 bg-zinc-900/70 px-3 py-1.5 text-xs font-medium text-zinc-300 hover:border-zinc-700 hover:text-white transition"
             >
               GitHub Docs
             </a>
             <button
               type="button"
               onClick={() => onOpenStudio(currentMeta.studioPhase)}
-              className="inline-flex min-h-9 items-center gap-1.5 whitespace-nowrap rounded-lg bg-indigo-600 px-3.5 py-1.5 text-xs font-semibold text-white shadow-sm shadow-indigo-950/60 hover:bg-indigo-500 transition cursor-pointer"
+              className="inline-flex min-h-9 items-center gap-1.5 whitespace-nowrap rounded-lg bg-indigo-600 px-3 sm:px-3.5 py-1.5 text-xs font-semibold text-white shadow-sm shadow-indigo-950/60 hover:bg-indigo-500 transition cursor-pointer"
             >
               <span>Launch Studio</span>
               <span aria-hidden="true">→</span>
@@ -146,7 +146,7 @@ export default function DocsPage({
         >
           {DOC_SECTIONS.map((s) => (
             <option key={s.id} value={s.id}>
-              {s.group} — {s.title}
+              {s.group} — {s.shortTitle}
             </option>
           ))}
         </select>
