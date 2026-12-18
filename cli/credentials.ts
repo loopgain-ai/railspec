@@ -84,8 +84,40 @@ export function resolveAuthToken(credsPath = defaultCredentialsPath()): string |
   return readStoredCredentials(credsPath)?.accessToken;
 }
 
-function tryOpenBrowser(url: string): boolean {
+const UNSAFE_BROWSER_URI_CHARS = /[\s\0\r\n&|^<>%"'`]/;
+
+export function validateVerificationUri(
+  rawUri: string,
+  allowLocalhostHttp = false
+): string {
+  const trimmed = rawUri.trim();
+  if (!trimmed || UNSAFE_BROWSER_URI_CHARS.test(trimmed)) {
+    throw new Error("Invalid verification_uri returned by device login server.");
+  }
+  let parsed: URL;
   try {
+    parsed = new URL(trimmed);
+  } catch {
+    throw new Error("Invalid verification_uri URL returned by device login server.");
+  }
+  const isHttps = parsed.protocol === "https:";
+  const isAllowedLocalHttp =
+    allowLocalhostHttp &&
+    parsed.protocol === "http:" &&
+    (parsed.hostname === "127.0.0.1" ||
+      parsed.hostname === "localhost" ||
+      parsed.hostname === "[::1]");
+  if (!isHttps && !isAllowedLocalHttp) {
+    throw new Error(
+      `Refusing to open non-HTTPS verification_uri "${parsed.protocol}".`
+    );
+  }
+  return parsed.toString();
+}
+
+function tryOpenBrowser(url: string, allowLocalhostHttp = false): boolean {
+  try {
+    const safeUrl = validateVerificationUri(url, allowLocalhostHttp);
     const cmd =
       process.platform === "darwin"
         ? "open"
@@ -93,7 +125,7 @@ function tryOpenBrowser(url: string): boolean {
           ? "cmd"
           : "xdg-open";
     const args =
-      process.platform === "win32" ? ["/c", "start", "", url] : [url];
+      process.platform === "win32" ? ["/c", "start", "", safeUrl] : [safeUrl];
     const res = spawnSync(cmd, args, { stdio: "ignore" });
     return res.status === 0;
   } catch {
@@ -155,11 +187,17 @@ export async function runDeviceLogin(
     throw new Error("Invalid device login response from server.");
   }
 
-  const browserOpened = options.noBrowser ? false : tryOpenBrowser(startData.verification_uri);
+  const safeVerificationUri = validateVerificationUri(
+    startData.verification_uri,
+    Boolean(options.allowLocalhostHttp)
+  );
+  const browserOpened = options.noBrowser
+    ? false
+    : tryOpenBrowser(safeVerificationUri, Boolean(options.allowLocalhostHttp));
   if (options.onPrompt) {
     options.onPrompt({
       userCode: startData.user_code,
-      verificationUri: startData.verification_uri,
+      verificationUri: safeVerificationUri,
       browserOpened,
     });
   }

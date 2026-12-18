@@ -38,7 +38,10 @@ export const CANONICAL_TOOL_GROUPS: Record<string, readonly string[]> = {
   file_write: [
     "file_write",
     "write_file",
+    "write_to_file",
     "edit_file",
+    "replace_file_content",
+    "multi_replace_file_content",
     "write",
     "edit",
     "multiedit",
@@ -127,7 +130,17 @@ function getFieldValue(
   return { found: true, value: current };
 }
 
-const SHELL_WRAPPERS = new Set(["sudo", "env", "nohup", "time", "command", "exec"]);
+const SHELL_WRAPPERS = new Set([
+  "sudo",
+  "env",
+  "nohup",
+  "time",
+  "command",
+  "exec",
+  "nice",
+  "timeout",
+  "builtin",
+]);
 const NESTED_QUANTIFIER_REGEX = /\([^)]*[+*][^)]*\)[+*{]/;
 
 function splitShellSubcommands(command: string): string[] {
@@ -165,10 +178,17 @@ function splitShellSubcommands(command: string): string[] {
         current = "";
         continue;
       }
-      if (ch === "&" && command[i + 1] === "&") {
+      if (ch === "&") {
+        // Preserve redirections like 2>&1, >&2, &>file
+        const prev = command[i - 1];
+        const next = command[i + 1];
+        if (prev === ">" || next === ">") {
+          current += ch;
+          continue;
+        }
         if (current.trim()) parts.push(current.trim());
         current = "";
-        i += 1;
+        if (next === "&") i += 1;
         continue;
       }
       if (ch === "|") {
@@ -182,6 +202,110 @@ function splitShellSubcommands(command: string): string[] {
   }
   if (current.trim()) parts.push(current.trim());
   return parts;
+}
+
+/**
+ * Extracts nested command substitutions `$(...)`, backtick `` `...` ``, and
+ * subshell `( ... )` payloads outside single quotes so `!invokes` cannot be
+ * bypassed by wrapping a forbidden command in a subshell or substitution.
+ */
+function extractInlineSubstitutions(command: string): string[] {
+  const extracted: string[] = [];
+  let inSingle = false;
+  let inDouble = false;
+  let escaped = false;
+
+  for (let i = 0; i < command.length; i++) {
+    const ch = command[i];
+    if (escaped) {
+      escaped = false;
+      continue;
+    }
+    if (ch === "\\" && !inSingle) {
+      escaped = true;
+      continue;
+    }
+    if (ch === "'" && !inDouble) {
+      inSingle = !inSingle;
+      continue;
+    }
+    if (ch === '"' && !inSingle) {
+      inDouble = !inDouble;
+      continue;
+    }
+    if (inSingle) continue;
+
+    // Backtick substitution: `...`
+    if (ch === "`") {
+      let inner = "";
+      let j = i + 1;
+      let innerEsc = false;
+      while (j < command.length) {
+        const c = command[j];
+        if (innerEsc) {
+          inner += c;
+          innerEsc = false;
+          j += 1;
+          continue;
+        }
+        if (c === "\\") {
+          innerEsc = true;
+          j += 1;
+          continue;
+        }
+        if (c === "`") break;
+        inner += c;
+        j += 1;
+      }
+      if (inner.trim()) extracted.push(inner.trim());
+      i = j;
+      continue;
+    }
+
+    // Command substitution $(...) or unquoted subshell (...)
+    const isCmdSub = ch === "$" && command[i + 1] === "(";
+    const isSubshell = !inDouble && ch === "(";
+    if (isCmdSub || isSubshell) {
+      const start = isCmdSub ? i + 2 : i + 1;
+      let depth = 1;
+      let j = start;
+      let subSingle = false;
+      let subDouble = false;
+      let subEsc = false;
+      while (j < command.length && depth > 0) {
+        const c = command[j];
+        if (subEsc) {
+          subEsc = false;
+          j += 1;
+          continue;
+        }
+        if (c === "\\" && !subSingle) {
+          subEsc = true;
+          j += 1;
+          continue;
+        }
+        if (c === "'" && !subDouble) {
+          subSingle = !subSingle;
+          j += 1;
+          continue;
+        }
+        if (c === '"' && !subSingle) {
+          subDouble = !subDouble;
+          j += 1;
+          continue;
+        }
+        if (!subSingle && !subDouble) {
+          if (c === "(") depth += 1;
+          else if (c === ")") depth -= 1;
+        }
+        if (depth > 0) j += 1;
+      }
+      const inner = command.slice(start, j).trim();
+      if (inner) extracted.push(inner);
+      i = j;
+    }
+  }
+  return extracted;
 }
 
 function tokenizeShellArgs(subcmd: string): string[] {
@@ -244,7 +368,16 @@ function tokenizeShellArgs(subcmd: string): string[] {
         idx += 1;
         if (base === "sudo" && (flag === "-u" || flag === "-g" || flag === "-C")) {
           idx += 1;
+        } else if (base === "env" && (flag === "-u" || flag === "-C" || flag === "-S")) {
+          idx += 1;
+        } else if (base === "nice" && flag === "-n") {
+          idx += 1;
+        } else if (base === "timeout" && (flag === "-k" || flag === "-s")) {
+          idx += 1;
         }
+      }
+      if (base === "timeout" && idx < tokens.length && /^\d+(\.\d+)?[smhd]?$/i.test(tokens[idx])) {
+        idx += 1;
       }
       continue;
     }
@@ -306,6 +439,20 @@ function matchesCommandInvocationDepth(
   depth: number
 ): boolean {
   if (depth > 3) return false;
+  // Inspect any nested command substitutions $(...), `...`, or subshells (...)
+  for (const nestedSub of extractInlineSubstitutions(commandStr)) {
+    if (
+      matchesCommandInvocationDepth(
+        nestedSub,
+        targetBin,
+        requiredFlags,
+        requiredPositionals,
+        depth + 1
+      )
+    ) {
+      return true;
+    }
+  }
   for (const subcmd of splitShellSubcommands(commandStr)) {
     const argv = tokenizeShellArgs(subcmd);
     if (argv.length === 0) continue;

@@ -163,7 +163,7 @@ export function verifySignedWaiver(
     };
   }
 
-  // 3. Check expiration & max TTL (<= 4h)
+  // 3. Check expiration & max TTL (<= 4h) — enforced even if issued_at is omitted
   const nowMs = (ctx.now ?? new Date()).getTime();
   const expMs = Date.parse(waiver.expires_at);
   if (!Number.isFinite(expMs) || nowMs >= expMs) {
@@ -173,16 +173,25 @@ export function verifySignedWaiver(
       reason: `Waiver "${waiver.waiver_id}" expired at ${waiver.expires_at}.`,
     };
   }
+  if ((expMs - nowMs) / 1000 > MAX_WAIVER_TTL_SECONDS) {
+    return {
+      valid: false,
+      code: "ttl_exceeded",
+      reason: `Waiver "${waiver.waiver_id}" remaining lifetime exceeds maximum allowed TTL (${MAX_WAIVER_TTL_SECONDS}s).`,
+    };
+  }
   if (waiver.issued_at) {
     const issuedMs = Date.parse(waiver.issued_at);
     if (
-      Number.isFinite(issuedMs) &&
+      !Number.isFinite(issuedMs) ||
+      issuedMs > nowMs + 60_000 ||
+      expMs <= issuedMs ||
       (expMs - issuedMs) / 1000 > MAX_WAIVER_TTL_SECONDS
     ) {
       return {
         valid: false,
         code: "ttl_exceeded",
-        reason: `Waiver "${waiver.waiver_id}" exceeds maximum allowed TTL (${MAX_WAIVER_TTL_SECONDS}s).`,
+        reason: `Waiver "${waiver.waiver_id}" has invalid issued_at or exceeds maximum allowed TTL (${MAX_WAIVER_TTL_SECONDS}s).`,
       };
     }
   }
@@ -256,12 +265,19 @@ export function listLocalWaivers(waiversDir = defaultWaiversDir()): SignedWaiver
   return results;
 }
 
+function sanitizeWaiverFilename(waiverId: string): string {
+  const cleaned = waiverId
+    .replace(/[^a-zA-Z0-9._-]/g, "_")
+    .replace(/^\.+/, "_");
+  return cleaned || "waiver";
+}
+
 export function saveLocalWaiver(
   waiver: SignedWaiverToken,
   waiversDir = defaultWaiversDir()
 ): string {
-  mkdirSync(waiversDir, { recursive: true });
-  const safeId = waiver.waiver_id.replace(/[^a-zA-Z0-9._-]/g, "_");
+  mkdirSync(waiversDir, { recursive: true, mode: 0o700 });
+  const safeId = sanitizeWaiverFilename(waiver.waiver_id);
   const target = join(waiversDir, `${safeId}.json`);
   writeFileSync(target, `${JSON.stringify(waiver, null, 2)}\n`, {
     encoding: "utf8",
@@ -274,7 +290,7 @@ export function revokeLocalWaiver(
   waiverId: string,
   waiversDir = defaultWaiversDir()
 ): boolean {
-  const safeId = waiverId.replace(/[^a-zA-Z0-9._-]/g, "_");
+  const safeId = sanitizeWaiverFilename(waiverId);
   const target = join(waiversDir, `${safeId}.json`);
   const revokedListPath = join(waiversDir, ".revoked.json");
   mkdirSync(waiversDir, { recursive: true });

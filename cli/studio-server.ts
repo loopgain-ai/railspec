@@ -1,8 +1,10 @@
 import {
   existsSync,
+  lstatSync,
   mkdirSync,
   readdirSync,
   readFileSync,
+  readlinkSync,
   realpathSync,
   writeFileSync,
 } from "node:fs";
@@ -35,28 +37,45 @@ export interface LocalStudioServerHandle {
   close: () => Promise<void>;
 }
 
-function canonicalizePath(targetPath: string): string {
+function canonicalizePath(targetPath: string, depth = 0): string {
+  if (depth > 20) {
+    throw new Error(`Too many symbolic link levels while resolving "${targetPath}"`);
+  }
   const abs = resolve(targetPath);
   if (existsSync(abs)) {
     return realpathSync(abs);
   }
   const missingSegments: string[] = [];
   let cursor = abs;
-  while (!existsSync(cursor)) {
-    const parent = dirname(cursor);
-    if (parent === cursor) break;
-    missingSegments.unshift(relative(parent, cursor));
-    cursor = parent;
+  while (true) {
+    try {
+      const st = lstatSync(cursor);
+      if (st.isSymbolicLink()) {
+        const linkTarget = readlinkSync(cursor);
+        const resolvedLink = resolve(dirname(cursor), linkTarget);
+        const combined =
+          missingSegments.length > 0
+            ? join(resolvedLink, ...missingSegments)
+            : resolvedLink;
+        return canonicalizePath(combined, depth + 1);
+      }
+      break;
+    } catch {
+      const parent = dirname(cursor);
+      if (parent === cursor) break;
+      missingSegments.unshift(relative(parent, cursor));
+      cursor = parent;
+    }
   }
   const realBase = existsSync(cursor) ? realpathSync(cursor) : cursor;
   return join(realBase, ...missingSegments);
 }
 
 function isWithinRoot(canonicalTarget: string, canonicalRoot: string): boolean {
-  return (
-    canonicalTarget === canonicalRoot ||
-    canonicalTarget.startsWith(`${canonicalRoot}${sep}`)
-  );
+  const prefix = canonicalRoot.endsWith(sep)
+    ? canonicalRoot
+    : `${canonicalRoot}${sep}`;
+  return canonicalTarget === canonicalRoot || canonicalTarget.startsWith(prefix);
 }
 
 function resolveConfinedSpecPath(rootDir: string, inputPath: string): string {
@@ -252,10 +271,13 @@ function sendJson(res: ServerResponse, status: number, payload: unknown): void {
 function readJsonBody(req: IncomingMessage): Promise<Record<string, unknown>> {
   return new Promise((resolveBody, rejectBody) => {
     let bytes = 0;
+    let aborted = false;
     const chunks: Buffer[] = [];
     req.on("data", (chunk: Buffer) => {
+      if (aborted) return;
       bytes += chunk.length;
       if (bytes > MAX_BODY_BYTES) {
+        aborted = true;
         rejectBody(new Error("Request body too large"));
         req.destroy();
         return;
@@ -263,6 +285,7 @@ function readJsonBody(req: IncomingMessage): Promise<Record<string, unknown>> {
       chunks.push(chunk);
     });
     req.on("end", () => {
+      if (aborted) return;
       try {
         const text = Buffer.concat(chunks).toString("utf8");
         const parsed = JSON.parse(text) as unknown;
@@ -275,7 +298,11 @@ function readJsonBody(req: IncomingMessage): Promise<Record<string, unknown>> {
         rejectBody(new Error("Invalid JSON body"));
       }
     });
-    req.on("error", rejectBody);
+    req.on("error", (err) => {
+      if (aborted) return;
+      aborted = true;
+      rejectBody(err);
+    });
   });
 }
 
@@ -375,6 +402,8 @@ export async function startLocalStudioServer(
         "Content-Type": "text/html; charset=utf-8",
         "Cache-Control": "no-store",
         "X-Content-Type-Options": "nosniff",
+        "X-Frame-Options": "DENY",
+        "Content-Security-Policy": "frame-ancestors 'none'",
       });
       res.end(hydratedHtml);
       return;

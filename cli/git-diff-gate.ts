@@ -1,4 +1,4 @@
-import { existsSync, readFileSync, statSync } from "node:fs";
+import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { dirname, relative, resolve, sep } from "node:path";
 import { spawnSync } from "node:child_process";
 import { type IntentGraph } from "../src/ir/schema";
@@ -44,20 +44,26 @@ function runGit(
 }
 
 function makeConfinedFileReader(rootDir: string) {
-  const canonicalRoot = resolve(rootDir);
+  const canonicalRoot = existsSync(rootDir)
+    ? realpathSync(resolve(rootDir))
+    : resolve(rootDir);
+  const rootPrefix = canonicalRoot.endsWith(sep)
+    ? canonicalRoot
+    : `${canonicalRoot}${sep}`;
   return (relPath: string): string | null => {
     try {
       const candidate = resolve(canonicalRoot, relPath);
+      if (!existsSync(candidate)) return null;
+      const realCandidate = realpathSync(candidate);
       if (
-        candidate !== canonicalRoot &&
-        !candidate.startsWith(`${canonicalRoot}${sep}`)
+        realCandidate !== canonicalRoot &&
+        !realCandidate.startsWith(rootPrefix)
       ) {
         return null;
       }
-      if (!existsSync(candidate)) return null;
-      const st = statSync(candidate);
+      const st = statSync(realCandidate);
       if (!st.isFile() || st.size > MAX_UNTRACKED_FILE_BYTES) return null;
-      return readFileSync(candidate, "utf8");
+      return readFileSync(realCandidate, "utf8");
     } catch {
       return null;
     }
@@ -105,15 +111,19 @@ export function runWorkspaceDiffGate(
         ? options.baseRef.trim()
         : "HEAD";
 
+    if (requestedBase.startsWith("-") || requestedBase.includes("\0")) {
+      throw new Error(`Invalid git base ref: "${requestedBase}"`);
+    }
+
     const hasBaseRef = runGit(
-      ["rev-parse", "--verify", "--quiet", requestedBase],
+      ["rev-parse", "--verify", "--quiet", `${requestedBase}^{commit}`],
       repoRoot
     ).ok;
 
     if (hasBaseRef) {
       effectiveBaseRef = requestedBase;
       const diffRes = runGit(
-        ["diff", "--unified=0", "--no-color", requestedBase],
+        ["diff", "--unified=0", "--no-color", requestedBase, "--"],
         repoRoot
       );
       if (diffRes.ok) {

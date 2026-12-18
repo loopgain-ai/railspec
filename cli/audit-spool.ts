@@ -246,7 +246,6 @@ export async function flushAuditSpool(options: {
   }
 
   const batchLines = lines.slice(0, batchSize);
-  const remainingLines = lines.slice(batchSize);
   const events = batchLines
     .map((line) => {
       try {
@@ -273,12 +272,27 @@ export async function flushAuditSpool(options: {
     throw new Error(`Audit flush failed (HTTP ${res.status}); spool retained.`);
   }
 
+  // Re-read spool right before truncating so any events appended concurrently during fetch are preserved
+  const latestLines = existsSync(spoolPath)
+    ? readFileSync(spoolPath, "utf8")
+        .split("\n")
+        .filter((l) => l.trim().length > 0)
+    : [];
+  let dropCount = 0;
+  while (
+    dropCount < batchLines.length &&
+    dropCount < latestLines.length &&
+    latestLines[dropCount] === batchLines[dropCount]
+  ) {
+    dropCount += 1;
+  }
+  const nextRemaining = latestLines.slice(dropCount);
   writeFileSync(
     spoolPath,
-    remainingLines.length > 0 ? `${remainingLines.join("\n")}\n` : "",
-    "utf8"
+    nextRemaining.length > 0 ? `${nextRemaining.join("\n")}\n` : "",
+    { encoding: "utf8", mode: 0o600 }
   );
-  return { flushed: events.length, remaining: remainingLines.length };
+  return { flushed: events.length, remaining: nextRemaining.length };
 }
 
 /**

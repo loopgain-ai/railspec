@@ -1,7 +1,7 @@
 {
   "name": "railspec",
   "displayName": "RailSpec",
-  "version": "0.1.3",
+  "version": "0.1.4",
   "description": "Executable Intent Studio & deterministic MCP guardrails: turn AGENTS.md rules into contracts coding agents can't skip—schema bindings, edge-case tests, runtime guardrails, and CI drift checks in one intent.yaml.",
   "author": {
     "name": "LoopGain Technologies Inc.",

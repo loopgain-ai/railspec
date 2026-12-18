@@ -1,8 +1,10 @@
 import {
   existsSync,
+  lstatSync,
   mkdirSync,
   readdirSync,
   readFileSync,
+  readlinkSync,
   realpathSync,
   writeFileSync,
 } from "node:fs";
@@ -60,6 +62,7 @@ import {
   type GuardrailDecision,
   GuardrailEngine,
 } from "../src/runtime/guardrail";
+import { redactInlineSecrets } from "../src/runtime/redact";
 
 const SUPPORTED_PROTOCOL_VERSIONS = [
   "2025-11-25",
@@ -91,7 +94,7 @@ const LOCAL_WRITE_ANNOTATIONS = {
 const UPSTREAM_REQUEST_TIMEOUT_MS = 30_000;
 const SERVER_INFO = {
   name: "railspec-mcp",
-  version: "0.1.3",
+  version: "0.1.4",
 };
 
 const STUDIO_APP_UI_META = {
@@ -141,7 +144,7 @@ const SENSITIVE_KEY_PATTERN =
   /(pass(word|wd)?|secret|token|api[-_]?key|auth(orization)?|cookie|private[-_]?key|credential|ssn|credit[-_]?card)/i;
 
 const SENSITIVE_ENV_PATTERN =
-  /(^|_)(API_?KEY|SECRET|TOKEN|PASSWORD|PASSWD|PRIVATE_?KEY|AUTH|COOKIE|CREDENTIALS?)(_|$)/i;
+  /(^|_)(API_?KEY|ACCESS_?KEY|SIGNING_?KEY|ENCRYPTION_?KEY|MASTER_?KEY|SECRET|TOKEN|PASSWORD|PASSWD|PRIVATE_?KEY|AUTH|COOKIE|CREDENTIALS?|DATABASE_URL|REDIS_URL|CONNECTION_STRING|DSN)(_|$)/i;
 
 interface JsonRpcRequest {
   jsonrpc: "2.0";
@@ -727,28 +730,45 @@ function createDefaultGraph(): IntentGraph {
   };
 }
 
-function canonicalizePath(targetPath: string): string {
+function canonicalizePath(targetPath: string, depth = 0): string {
+  if (depth > 20) {
+    throw new Error(`Too many symbolic link levels while resolving "${targetPath}"`);
+  }
   const abs = resolve(targetPath);
   if (existsSync(abs)) {
     return realpathSync(abs);
   }
   const missingSegments: string[] = [];
   let cursor = abs;
-  while (!existsSync(cursor)) {
-    const parent = dirname(cursor);
-    if (parent === cursor) break;
-    missingSegments.unshift(relative(parent, cursor));
-    cursor = parent;
+  while (true) {
+    try {
+      const st = lstatSync(cursor);
+      if (st.isSymbolicLink()) {
+        const linkTarget = readlinkSync(cursor);
+        const resolvedLink = resolve(dirname(cursor), linkTarget);
+        const combined =
+          missingSegments.length > 0
+            ? join(resolvedLink, ...missingSegments)
+            : resolvedLink;
+        return canonicalizePath(combined, depth + 1);
+      }
+      break;
+    } catch {
+      const parent = dirname(cursor);
+      if (parent === cursor) break;
+      missingSegments.unshift(relative(parent, cursor));
+      cursor = parent;
+    }
   }
   const realBase = existsSync(cursor) ? realpathSync(cursor) : cursor;
   return join(realBase, ...missingSegments);
 }
 
 function isWithinRoot(canonicalTarget: string, canonicalRoot: string): boolean {
-  return (
-    canonicalTarget === canonicalRoot ||
-    canonicalTarget.startsWith(`${canonicalRoot}${sep}`)
-  );
+  const prefix = canonicalRoot.endsWith(sep)
+    ? canonicalRoot
+    : `${canonicalRoot}${sep}`;
+  return canonicalTarget === canonicalRoot || canonicalTarget.startsWith(prefix);
 }
 
 function resolveConfinedPath(
@@ -776,6 +796,7 @@ function resolveConfinedPath(
 
 function redactAuditValue(value: unknown, depth = 0): unknown {
   if (depth > 6) return "[Truncated]";
+  if (typeof value === "string") return redactInlineSecrets(value);
   if (value === null || typeof value !== "object") return value;
   if (Array.isArray(value)) {
     return value.map((item) => redactAuditValue(item, depth + 1));
@@ -846,6 +867,7 @@ function resolveStudioAppHtmlPath(): string | null {
 class UpstreamMcpClient {
   private child: ChildProcessWithoutNullStreams;
   private nextId = 1;
+  private closed = false;
   private pending = new Map<
     number,
     {
@@ -855,6 +877,15 @@ class UpstreamMcpClient {
     }
   >();
 
+  private rejectAllPending(err: Error): void {
+    this.closed = true;
+    for (const [, waiter] of this.pending) {
+      clearTimeout(waiter.timer);
+      waiter.reject(err);
+    }
+    this.pending.clear();
+  }
+
   constructor(
     command: string,
     args: string[],
@@ -863,6 +894,17 @@ class UpstreamMcpClient {
     this.child = spawn(command, args, {
       stdio: ["pipe", "pipe", "pipe"],
       env: buildSanitizedUpstreamEnv(),
+    });
+
+    this.child.on("error", (err) => {
+      this.rejectAllPending(
+        new Error(`Upstream MCP process error: ${err.message}`)
+      );
+    });
+    this.child.stdin.on("error", (err) => {
+      this.rejectAllPending(
+        new Error(`Upstream MCP stdin error: ${err.message}`)
+      );
     });
 
     const rl = createInterface({ input: this.child.stdout });
@@ -897,15 +939,14 @@ class UpstreamMcpClient {
     });
 
     this.child.on("exit", (code) => {
-      for (const [, waiter] of this.pending) {
-        clearTimeout(waiter.timer);
-        waiter.reject(new Error(`Upstream MCP server exited (code ${code})`));
-      }
-      this.pending.clear();
+      this.rejectAllPending(new Error(`Upstream MCP server exited (code ${code})`));
     });
   }
 
   request(method: string, params?: Record<string, unknown>): Promise<unknown> {
+    if (this.closed) {
+      return Promise.reject(new Error("Upstream MCP server is closed"));
+    }
     const id = this.nextId++;
     return new Promise((resolveReq, rejectReq) => {
       const timer = setTimeout(() => {
@@ -930,6 +971,7 @@ class UpstreamMcpClient {
   }
 
   notify(method: string, params?: Record<string, unknown>): void {
+    if (this.closed) return;
     const payload: JsonRpcRequest = {
       jsonrpc: "2.0",
       method,
@@ -1048,6 +1090,11 @@ export class GuardrailMcpServer {
       }
     }
     if (options.upstreamCommand) {
+      if (!this.specPath) {
+        throw new Error(
+          "Upstream MCP proxy mode requires an intent.yaml spec (pass --spec <path> or run from a directory with intent.yaml)."
+        );
+      }
       this.upstream = new UpstreamMcpClient(
         options.upstreamCommand,
         options.upstreamArgs ?? []
@@ -1410,14 +1457,16 @@ export class GuardrailMcpServer {
       : null;
     const currentWorkspaceName = basename(rootDir);
 
+    const canonicalRoot = canonicalizePath(rootDir);
     const addFile = (
       absPath: string,
       scope: "repo" | "feature",
-      baseRoot = rootDir,
+      baseRoot = canonicalRoot,
       externalWorkspace?: string
     ) => {
       if (!existsSync(absPath)) return;
       const canonical = canonicalizePath(absPath);
+      if (!externalWorkspace && !isWithinRoot(canonical, baseRoot)) return;
       if (seen.has(canonical)) return;
       seen.add(canonical);
       let id = basename(canonical).replace(/\.intent\.ya?ml$|\.ya?ml$/i, "");
@@ -1438,21 +1487,32 @@ export class GuardrailMcpServer {
       });
     };
 
-    addFile(join(rootDir, "intent.yaml"), "repo");
-    addFile(join(rootDir, "intent.yml"), "repo");
+    addFile(join(canonicalRoot, "intent.yaml"), "repo");
+    addFile(join(canonicalRoot, "intent.yml"), "repo");
 
-    const specsDir = join(rootDir, "specs");
+    const specsDir = join(canonicalRoot, "specs");
     if (existsSync(specsDir)) {
+      const visitedDirs = new Set<string>();
       const walk = (dir: string, depth: number) => {
         if (depth > 3) return;
+        let canonicalDir: string;
+        try {
+          canonicalDir = canonicalizePath(dir);
+        } catch {
+          return;
+        }
+        if (!isWithinRoot(canonicalDir, canonicalRoot) || visitedDirs.has(canonicalDir)) {
+          return;
+        }
+        visitedDirs.add(canonicalDir);
         let items: string[] = [];
         try {
-          items = readdirSync(dir);
+          items = readdirSync(canonicalDir);
         } catch {
           return;
         }
         for (const item of items.sort()) {
-          const full = join(dir, item);
+          const full = join(canonicalDir, item);
           const lower = item.toLowerCase();
           if (lower.endsWith(".yaml") || lower.endsWith(".yml")) {
             addFile(full, "feature");
@@ -1596,23 +1656,38 @@ export class GuardrailMcpServer {
       string,
       unknown
     >;
+    const redactedDecision: GuardrailDecision = {
+      ...decision,
+      reason: redactInlineSecrets(decision.reason),
+    };
     this.auditLog.push({
       timestamp: new Date().toISOString(),
       source,
       tool,
       payload: redactedPayload,
-      decision,
+      decision: redactedDecision,
     });
     if (this.auditLog.length > 200) {
       this.auditLog.shift();
     }
   }
 
+  private upstreamInitPromise: Promise<void> | null = null;
+
   private async ensureUpstreamReady(): Promise<void> {
-    if (this.upstream && !this.upstreamInitialized) {
-      await this.upstream.initialize();
-      this.upstreamInitialized = true;
+    if (!this.upstream || this.upstreamInitialized) return;
+    if (!this.upstreamInitPromise) {
+      this.upstreamInitPromise = this.upstream
+        .initialize()
+        .then(() => {
+          this.upstreamInitialized = true;
+        })
+        .catch((err) => {
+          this.upstreamInitPromise = null;
+          throw err;
+        });
     }
+    await this.upstreamInitPromise;
   }
 
   private studioPayloadFor(
@@ -2262,7 +2337,9 @@ export class GuardrailMcpServer {
                 },
               });
             }
-            this.loadSpec(this.specPath);
+            if (!this.readonlyMode) {
+              this.loadSpec(this.specPath);
+            }
             const structured = this.studioPayload();
             return ok({
               content: [
@@ -2310,7 +2387,13 @@ export class GuardrailMcpServer {
               );
             }
             const target = this.resolveTargetSpec(rawArgs.specPath);
-            const start = Math.max(0, (target.graph.intent?.raw ?? "").indexOf(phrase));
+            const start = (target.graph.intent?.raw ?? "").indexOf(phrase);
+            if (start < 0) {
+              return fail(
+                -32602,
+                `Phrase "${phrase}" was not found in intent.raw`
+              );
+            }
             const end = start + phrase.length;
             const existingIdx = target.graph.bindings.findIndex(
               (b) => b.phrase === phrase
@@ -2746,6 +2829,12 @@ export class GuardrailMcpServer {
           if (!this.upstream) {
             return fail(-32601, `Unknown tool: ${toolName}`);
           }
+          if (!this.specPath) {
+            return fail(
+              -32603,
+              "Upstream MCP proxy refused tool call: no intent.yaml spec is loaded (fail-closed)."
+            );
+          }
 
           const decision = this.engine.evaluate({
             tool: toolName,
@@ -2888,9 +2977,9 @@ function startStdioServer() {
     const trimmed = line.trim();
     if (!trimmed) return;
 
-    let msg: Record<string, unknown>;
+    let parsed: unknown;
     try {
-      msg = JSON.parse(trimmed) as Record<string, unknown>;
+      parsed = JSON.parse(trimmed);
     } catch {
       const errRes: JsonRpcResponse = {
         jsonrpc: "2.0",
@@ -2901,26 +2990,50 @@ function startStdioServer() {
       return;
     }
 
-    // Handle responses to server-initiated requests (e.g. roots/list)
-    if (
-      typeof msg.method !== "string" &&
-      typeof msg.id === "string" &&
-      pendingClientReqs.has(msg.id)
-    ) {
-      const waiter = pendingClientReqs.get(msg.id)!;
-      clearTimeout(waiter.timer);
-      pendingClientReqs.delete(msg.id);
-      if (msg.error) {
-        waiter.reject(new Error(String((msg.error as { message?: string }).message ?? "Client error")));
-      } else {
-        waiter.resolve(msg.result);
-      }
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+      const errRes: JsonRpcResponse = {
+        jsonrpc: "2.0",
+        id: null,
+        error: { code: -32600, message: "Invalid Request" },
+      };
+      process.stdout.write(`${JSON.stringify(errRes)}\n`);
       return;
     }
 
-    const res = await server.handleRequest(msg as unknown as JsonRpcRequest);
-    if (res) {
-      process.stdout.write(`${JSON.stringify(res)}\n`);
+    const msg = parsed as Record<string, unknown>;
+
+    try {
+      // Handle responses to server-initiated requests (e.g. roots/list)
+      if (
+        typeof msg.method !== "string" &&
+        typeof msg.id === "string" &&
+        pendingClientReqs.has(msg.id)
+      ) {
+        const waiter = pendingClientReqs.get(msg.id)!;
+        clearTimeout(waiter.timer);
+        pendingClientReqs.delete(msg.id);
+        if (msg.error) {
+          waiter.reject(new Error(String((msg.error as { message?: string }).message ?? "Client error")));
+        } else {
+          waiter.resolve(msg.result);
+        }
+        return;
+      }
+
+      const res = await server.handleRequest(msg as unknown as JsonRpcRequest);
+      if (res) {
+        process.stdout.write(`${JSON.stringify(res)}\n`);
+      }
+    } catch (err) {
+      const errRes: JsonRpcResponse = {
+        jsonrpc: "2.0",
+        id: typeof msg.id === "string" || typeof msg.id === "number" ? msg.id : null,
+        error: {
+          code: -32603,
+          message: err instanceof Error ? err.message : "Internal server error",
+        },
+      };
+      process.stdout.write(`${JSON.stringify(errRes)}\n`);
     }
   });
 
