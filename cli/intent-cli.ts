@@ -4,9 +4,10 @@ import {
   mkdirSync,
   readdirSync,
   readFileSync,
+  realpathSync,
   writeFileSync,
 } from "node:fs";
-import { dirname, join, resolve, sep } from "node:path";
+import { dirname, join, relative, resolve, sep } from "node:path";
 import { homedir } from "node:os";
 import { fileURLToPath } from "node:url";
 import { spawn, spawnSync } from "node:child_process";
@@ -147,6 +148,25 @@ const STARTER_TEMPLATES: Record<string, IntentGraph> = {
   },
 };
 
+const BOOLEAN_FLAGS = new Set([
+  "all",
+  "fix",
+  "strict",
+  "json",
+  "vendor",
+  "force",
+  "overwrite",
+  "published",
+  "no-open",
+  "no-browser",
+  "no-checkpoint",
+  "new-episode",
+  "allow-localhost-http",
+  "quiet",
+  "dry-run",
+  "help",
+]);
+
 function parseFlags(args: string[]) {
   const flags: Record<string, string | boolean> = {};
   const positional: string[] = [];
@@ -157,9 +177,16 @@ function parseFlags(args: string[]) {
       break;
     }
     if (token.startsWith("--")) {
+      const eqIdx = token.indexOf("=");
+      if (eqIdx > 2) {
+        const key = token.slice(2, eqIdx);
+        const val = token.slice(eqIdx + 1);
+        flags[key] = val === "true" ? true : val === "false" ? false : val;
+        continue;
+      }
       const key = token.slice(2);
       const next = args[i + 1];
-      if (!next || next.startsWith("--")) {
+      if (BOOLEAN_FLAGS.has(key) || !next || next.startsWith("--")) {
         flags[key] = true;
       } else {
         flags[key] = next;
@@ -311,6 +338,17 @@ interface NormalizedHookEvent {
   searchDirs: string[];
 }
 
+function hasNonEmptyString(
+  obj: Record<string, unknown>,
+  key: string
+): boolean {
+  return typeof obj[key] === "string" && (obj[key] as string).trim().length > 0;
+}
+
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+  return Boolean(value) && typeof value === "object" && !Array.isArray(value);
+}
+
 function normalizeHookInput(
   rawJson: Record<string, unknown>,
   forcedFormat: string
@@ -318,30 +356,51 @@ function normalizeHookInput(
   // Antigravity PreToolUse shape: { toolCall: { name, args }, cwd, workspacePaths }
   if (
     forcedFormat === "antigravity" ||
-    (forcedFormat === "auto" &&
-      rawJson.toolCall &&
-      typeof rawJson.toolCall === "object")
+    (forcedFormat === "auto" && isPlainRecord(rawJson.toolCall))
   ) {
-    const tc = (rawJson.toolCall ?? {}) as Record<string, unknown>;
-    const args =
-      tc.args && typeof tc.args === "object"
-        ? { ...(tc.args as Record<string, unknown>) }
-        : {};
-    if (typeof args.CommandLine === "string" && !("command" in args)) {
-      args.command = args.CommandLine;
-    } else if (typeof args.cmd === "string" && !("command" in args)) {
-      args.command = args.cmd;
+    const tc = isPlainRecord(rawJson.toolCall) ? rawJson.toolCall : {};
+    const args: Record<string, unknown> = isPlainRecord(tc.args)
+      ? { ...tc.args }
+      : {};
+    if (!hasNonEmptyString(args, "command")) {
+      if (typeof args.CommandLine === "string" && args.CommandLine.trim()) {
+        args.command = args.CommandLine;
+      } else if (typeof args.cmd === "string" && args.cmd.trim()) {
+        args.command = args.cmd;
+      }
     }
-    if (typeof args.Path === "string" && !("path" in args)) {
-      args.path = args.Path;
+    if (!hasNonEmptyString(args, "path")) {
+      if (typeof args.Path === "string" && args.Path.trim()) {
+        args.path = args.Path;
+      } else if (typeof args.TargetFile === "string" && args.TargetFile.trim()) {
+        args.path = args.TargetFile;
+      } else if (
+        typeof args.AbsolutePath === "string" &&
+        args.AbsolutePath.trim()
+      ) {
+        args.path = args.AbsolutePath;
+      }
     }
-    if (!("content" in args)) {
+    if (!hasNonEmptyString(args, "content")) {
       if (typeof args.Content === "string") {
         args.content = args.Content;
+      } else if (typeof args.CodeContent === "string") {
+        args.content = args.CodeContent;
       } else if (typeof args.Replacement === "string") {
         args.content = args.Replacement;
+      } else if (typeof args.ReplacementContent === "string") {
+        args.content = args.ReplacementContent;
       } else if (typeof args.patch === "string") {
         args.content = args.patch;
+      } else if (Array.isArray(args.ReplacementChunks)) {
+        const combined = args.ReplacementChunks.map((c) =>
+          isPlainRecord(c) && typeof c.ReplacementContent === "string"
+            ? c.ReplacementContent
+            : ""
+        )
+          .filter(Boolean)
+          .join("\n");
+        if (combined) args.content = combined;
       }
     }
     const workspacePaths = Array.isArray(rawJson.workspacePaths)
@@ -361,15 +420,35 @@ function normalizeHookInput(
     forcedFormat === "claude" ||
     (forcedFormat === "auto" && typeof rawJson.tool_name === "string")
   ) {
-    const toolInput =
-      rawJson.tool_input && typeof rawJson.tool_input === "object"
-        ? { ...(rawJson.tool_input as Record<string, unknown>) }
-        : {};
-    if (typeof toolInput.file_path === "string" && !("path" in toolInput)) {
-      toolInput.path = toolInput.file_path;
+    const toolInput: Record<string, unknown> = isPlainRecord(rawJson.tool_input)
+      ? { ...rawJson.tool_input }
+      : {};
+    if (!hasNonEmptyString(toolInput, "path")) {
+      if (typeof toolInput.file_path === "string" && toolInput.file_path.trim()) {
+        toolInput.path = toolInput.file_path;
+      } else if (
+        typeof toolInput.notebook_path === "string" &&
+        toolInput.notebook_path.trim()
+      ) {
+        toolInput.path = toolInput.notebook_path;
+      }
     }
-    if (!("content" in toolInput) && typeof toolInput.new_string === "string") {
-      toolInput.content = toolInput.new_string;
+    if (!hasNonEmptyString(toolInput, "content")) {
+      if (typeof toolInput.new_string === "string") {
+        toolInput.content = toolInput.new_string;
+      } else if (typeof toolInput.new_source === "string") {
+        toolInput.content = toolInput.new_source;
+      } else if (Array.isArray(toolInput.edits)) {
+        const combined = toolInput.edits
+          .map((e) =>
+            isPlainRecord(e) && typeof e.new_string === "string"
+              ? e.new_string
+              : ""
+          )
+          .filter(Boolean)
+          .join("\n");
+        if (combined) toolInput.content = combined;
+      }
     }
     const cwd = typeof rawJson.cwd === "string" ? rawJson.cwd : "";
     return {
@@ -382,10 +461,7 @@ function normalizeHookInput(
   }
 
   // Generic / CI shape: { tool, payload }
-  const payload =
-    rawJson.payload && typeof rawJson.payload === "object"
-      ? (rawJson.payload as Record<string, unknown>)
-      : {};
+  const payload = isPlainRecord(rawJson.payload) ? rawJson.payload : {};
   return {
     format: "raw",
     tool: typeof rawJson.tool === "string" ? rawJson.tool : "unknown",
@@ -1325,17 +1401,24 @@ async function main() {
 
       case "drift": {
         const makeWorkspaceFileReader = (baseRoot: string) => {
-          const canonicalRoot = resolve(baseRoot);
+          const canonicalRoot = existsSync(baseRoot)
+            ? realpathSync(resolve(baseRoot))
+            : resolve(baseRoot);
+          const rootPrefix = canonicalRoot.endsWith(sep)
+            ? canonicalRoot
+            : `${canonicalRoot}${sep}`;
           return (relPath: string): string | null => {
             try {
               const candidate = resolve(canonicalRoot, relPath);
+              if (!existsSync(candidate)) return null;
+              const realCandidate = realpathSync(candidate);
               if (
-                candidate !== canonicalRoot &&
-                !candidate.startsWith(`${canonicalRoot}${sep}`)
+                realCandidate !== canonicalRoot &&
+                !realCandidate.startsWith(rootPrefix)
               ) {
                 return null;
               }
-              return existsSync(candidate) ? readFileSync(candidate, "utf8") : null;
+              return readFileSync(realCandidate, "utf8");
             } catch {
               return null;
             }
@@ -1453,6 +1536,9 @@ async function main() {
             }
           | undefined;
 
+        if (flags.base === true) {
+          throw new Error("--base requires a git ref or file path.");
+        }
         if (typeof flags.base === "string" && flags.base.trim()) {
           const baseArg = flags.base.trim();
           let baseYamlText: string | null = null;
@@ -1460,26 +1546,37 @@ async function main() {
           if (existsSync(candidateFile)) {
             baseYamlText = readFileSync(candidateFile, "utf8");
           } else {
+            if (baseArg.startsWith("-") || baseArg.includes("\0")) {
+              throw new Error(`Invalid --base git ref: "${baseArg}"`);
+            }
             const gitRootRes = spawnSync(
               "git",
               ["rev-parse", "--show-toplevel"],
               { cwd: specWorkspaceRoot, encoding: "utf8" }
             );
-            const gitRoot =
+            const gitRootRaw =
               gitRootRes.status === 0 && gitRootRes.stdout.trim()
                 ? gitRootRes.stdout.trim()
                 : specWorkspaceRoot;
-            const relSpec = specPath
-              .replace(gitRoot, "")
-              .replace(/^[/\\]+/, "")
+            const realGitRoot = existsSync(gitRootRaw)
+              ? realpathSync(gitRootRaw)
+              : resolve(gitRootRaw);
+            const realSpecPath = existsSync(specPath)
+              ? realpathSync(specPath)
+              : specPath;
+            const relSpec = relative(realGitRoot, realSpecPath)
               .split(sep)
               .join("/");
             const showRes = spawnSync("git", ["show", `${baseArg}:${relSpec}`], {
-              cwd: gitRoot,
+              cwd: realGitRoot,
               encoding: "utf8",
             });
             if (showRes.status === 0 && showRes.stdout) {
               baseYamlText = showRes.stdout;
+            } else {
+              throw new Error(
+                `Could not load baseline spec "${relSpec}" from --base "${baseArg}": ${(showRes.stderr || "git show failed").trim()}`
+              );
             }
           }
 
@@ -1850,10 +1947,33 @@ async function main() {
         const { flags } = parseFlags(rest);
         const forcedFormat =
           typeof flags.format === "string" ? flags.format : "auto";
+        const effectiveErrorFormat: "antigravity" | "claude" | "raw" =
+          forcedFormat === "antigravity" || forcedFormat === "claude"
+            ? forcedFormat
+            : "raw";
         const stdin = readStdinSync().trim();
-        const rawJson = stdin
-          ? (JSON.parse(stdin) as Record<string, unknown>)
-          : {};
+        let rawJson: Record<string, unknown> = {};
+        if (stdin) {
+          try {
+            const parsed: unknown = JSON.parse(stdin);
+            if (!isPlainRecord(parsed)) {
+              throw new Error("Hook stdin payload must be a JSON object");
+            }
+            rawJson = parsed;
+          } catch (err) {
+            const denyDecision: GuardrailDecision = {
+              allowed: false,
+              action: "block_call",
+              reason: `Fail-closed: invalid hook JSON payload (${err instanceof Error ? err.message : String(err)}).`,
+            };
+            const formatted = formatHookDecision(
+              effectiveErrorFormat,
+              denyDecision
+            );
+            process.stdout.write(`${JSON.stringify(formatted.output)}\n`);
+            process.exit(formatted.exitCode);
+          }
+        }
 
         const workspacePaths = Array.isArray(rawJson.workspacePaths)
           ? rawJson.workspacePaths.filter(
@@ -1892,10 +2012,11 @@ async function main() {
         }
 
         // Handle PostToolUse / Stop live LoopGain runtime seam (opt-in via --mode shadow|enforce or RAILSPEC_LOOPGAIN_MODE)
+        const normalizedHookEvent = hookEventName.trim().toLowerCase();
         const isPostToolUse =
-          hookEventName === "PostToolUse" || hookEventName === "post_tool_use";
-        const isStopEvent =
-          hookEventName === "Stop" || hookEventName === "stop";
+          normalizedHookEvent === "posttooluse" ||
+          normalizedHookEvent === "post_tool_use";
+        const isStopEvent = normalizedHookEvent === "stop";
 
         if (isPostToolUse || isStopEvent) {
           const loopgainMode = resolveLoopGainMode(
@@ -1936,11 +2057,16 @@ async function main() {
                   typeof parsedActive?.specPath === "string" &&
                   existsSync(parsedActive.specPath)
                 ) {
-                  const normPrimary = resolve(primaryWorkspace);
-                  const normSpec = resolve(parsedActive.specPath);
+                  const normPrimary = existsSync(primaryWorkspace)
+                    ? realpathSync(resolve(primaryWorkspace))
+                    : resolve(primaryWorkspace);
+                  const normSpec = realpathSync(resolve(parsedActive.specPath));
+                  const primaryPrefix = normPrimary.endsWith(sep)
+                    ? normPrimary
+                    : `${normPrimary}${sep}`;
                   if (
                     normSpec === normPrimary ||
-                    normSpec.startsWith(`${normPrimary}${sep}`)
+                    normSpec.startsWith(primaryPrefix)
                   ) {
                     studioActiveSpec = normSpec;
                   }
@@ -2016,7 +2142,24 @@ async function main() {
           }
 
           // Shadow mode: log VerificationPacket + ControlDecision without interrupting the agent
-          if (loopgainMode === "shadow" || !decision) {
+          if (loopgainMode === "shadow") {
+            process.stdout.write("{}\n");
+            process.exit(0);
+          }
+          if (!decision) {
+            if (!verifyRes.packet.integrity.passed) {
+              const reason = `[GATE 3 — INTEGRITY VIOLATION] LoopGain controller unavailable; failing closed on diff-gate violation(s): ${verifyRes.packet.integrity.violations.map((v) => `${v.kind}(${v.file})`).join(", ")}.`;
+              if (event.format === "claude") {
+                process.stdout.write(`${JSON.stringify({ decision: "block", reason })}\n`);
+                process.exit(0);
+              }
+              if (event.format === "antigravity") {
+                process.stdout.write(`${JSON.stringify({ decision: "force_ask", reason })}\n`);
+                process.exit(0);
+              }
+              process.stdout.write(`${JSON.stringify({ reason, packet: verifyRes.packet })}\n`);
+              process.exit(2);
+            }
             process.stdout.write("{}\n");
             process.exit(0);
           }
@@ -2077,9 +2220,9 @@ async function main() {
         // Other non-PreToolUse lifecycle events (SessionStart, PreInvocation, etc.)
         // only sync active workspace context for RailSpec Studio and return empty JSON cleanly.
         if (
-          hookEventName &&
-          hookEventName !== "PreToolUse" &&
-          hookEventName !== "pre_tool_use"
+          normalizedHookEvent &&
+          normalizedHookEvent !== "pretooluse" &&
+          normalizedHookEvent !== "pre_tool_use"
         ) {
           process.stdout.write("{}\n");
           process.exit(0);
@@ -2112,6 +2255,16 @@ async function main() {
             : undefined;
 
         if (!specPath || !existsSync(specPath)) {
+          if (explicitSpec) {
+            const denyDecision: GuardrailDecision = {
+              allowed: false,
+              action: "block_call",
+              reason: `Fail-closed: explicitly configured spec "${explicitSpec}" was not found on disk.`,
+            };
+            const formatted = formatHookDecision(event.format, denyDecision);
+            process.stdout.write(`${JSON.stringify(formatted.output)}\n`);
+            process.exit(formatted.exitCode);
+          }
           const allowDecision: GuardrailDecision = {
             allowed: true,
             action: "allow",
@@ -2150,7 +2303,9 @@ async function main() {
           typeof event.payload.path === "string" &&
           event.payload.path.trim().length > 0
         ) {
-          const baseDir = event.searchDirs[0] || process.cwd();
+          const baseDir =
+            event.searchDirs.find((d) => d && d.trim().length > 0) ||
+            process.cwd();
           const targetPath = resolve(baseDir, event.payload.path.trim());
           if (existsSync(targetPath)) {
             try {
@@ -2175,15 +2330,19 @@ async function main() {
             payload: event.payload,
           });
         }
-        recordLocalAuditEvent({
-          source: "pre_tool_use",
-          agent: event.format,
-          specId: graph.id,
-          tool: event.tool,
-          payload: event.payload,
-          decision,
-          latencyMs: performance.now() - t0,
-        });
+        try {
+          recordLocalAuditEvent({
+            source: "pre_tool_use",
+            agent: event.format,
+            specId: graph.id,
+            tool: event.tool,
+            payload: event.payload,
+            decision,
+            latencyMs: performance.now() - t0,
+          });
+        } catch {
+          // Never let audit spool I/O prevent emitting the guardrail decision
+        }
         const formatted = formatHookDecision(
           event.format,
           decision,
@@ -2274,7 +2433,7 @@ async function main() {
         const result = spawnSync(process.execPath, [mcpServer, ...rest], {
           stdio: "inherit",
         });
-        process.exit(result.status ?? 0);
+        process.exit(result.error ? 1 : (result.status ?? 1));
       }
 
       case "studio": {
@@ -2310,6 +2469,9 @@ async function main() {
             const child = spawn(openCmd, openArgs, {
               detached: true,
               stdio: "ignore",
+            });
+            child.on("error", () => {
+              // Headless environment (e.g. missing xdg-open) — URL already printed above
             });
             child.unref();
           } catch {

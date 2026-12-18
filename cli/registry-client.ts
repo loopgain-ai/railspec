@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, relative, resolve, sep } from "node:path";
 import { type IntentGraph, type Lockfile, type LockfilePackage } from "../src/ir/schema";
@@ -118,14 +118,21 @@ export function resolveSpecFromDisk(
     lockfile,
     sha256: computeSha256Integrity,
     readLocalFile: (relPath: string): string | null => {
-      const candidate = resolve(workspaceRoot, relPath);
-      if (
-        candidate !== workspaceRoot &&
-        !candidate.startsWith(`${workspaceRoot}${sep}`)
-      ) {
+      try {
+        const realRoot = existsSync(workspaceRoot)
+          ? realpathSync(workspaceRoot)
+          : workspaceRoot;
+        const candidate = resolve(realRoot, relPath);
+        if (!existsSync(candidate)) return null;
+        const realCandidate = realpathSync(candidate);
+        const prefix = realRoot.endsWith(sep) ? realRoot : `${realRoot}${sep}`;
+        if (realCandidate !== realRoot && !realCandidate.startsWith(prefix)) {
+          return null;
+        }
+        return readFileSync(realCandidate, "utf8");
+      } catch {
         return null;
       }
-      return existsSync(candidate) ? readFileSync(candidate, "utf8") : null;
     },
     readCachedPack: (integrity: string): string | null => {
       try {
@@ -231,7 +238,14 @@ export async function syncRegistryPacks(options: {
       ? validateRegistryUrl(meta.downloadUrl)
       : `${registry}/v1/orgs/${encodeURIComponent(org)}/packs/${encodeURIComponent(packName)}/versions/${encodeURIComponent(meta.version)}`;
 
-    const packRes = await fetchFn(downloadUrl, { headers });
+    // Only forward Bearer credentials to the same origin as the configured registry
+    const sameOriginDownload =
+      new URL(downloadUrl).origin === new URL(registry).origin;
+    const downloadHeaders: Record<string, string> = sameOriginDownload
+      ? headers
+      : { Accept: "application/json" };
+
+    const packRes = await fetchFn(downloadUrl, { headers: downloadHeaders });
     if (!packRes.ok) {
       throw new Error(
         `Failed to download ${meta.id}@${meta.version} (HTTP ${packRes.status})`

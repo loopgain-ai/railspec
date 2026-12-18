@@ -197,17 +197,24 @@ function discoverGeneratedTestFiles(
 }
 
 function makeWorkspaceFileReader(baseRoot: string) {
-  const canonicalRoot = resolve(baseRoot);
+  const canonicalRoot = existsSync(baseRoot)
+    ? realpathSync(resolve(baseRoot))
+    : resolve(baseRoot);
+  const rootPrefix = canonicalRoot.endsWith(sep)
+    ? canonicalRoot
+    : `${canonicalRoot}${sep}`;
   return (relPath: string): string | null => {
     try {
       const candidate = resolve(canonicalRoot, relPath);
+      if (!existsSync(candidate)) return null;
+      const realCandidate = realpathSync(candidate);
       if (
-        candidate !== canonicalRoot &&
-        !candidate.startsWith(`${canonicalRoot}${sep}`)
+        realCandidate !== canonicalRoot &&
+        !realCandidate.startsWith(rootPrefix)
       ) {
         return null;
       }
-      return existsSync(candidate) ? readFileSync(candidate, "utf8") : null;
+      return readFileSync(realCandidate, "utf8");
     } catch {
       return null;
     }

@@ -151,6 +151,14 @@ ${tests}
 });`;
 }
 
+function escapePyTripleDouble(value: string): string {
+  return value
+    .replace(/\\/g, "\\\\")
+    .replace(/\r/g, "")
+    .replace(/"""/g, '\\"\\"\\"')
+    .replace(/"$/, '\\"');
+}
+
 export function compileToPytest(graph: IntentGraph): string {
   if (graph.assertions.length === 0) {
     return "# Lock edge cases in Phase 2 to generate runnable pytest assertions.\n";
@@ -176,14 +184,15 @@ export function compileToPytest(graph: IntentGraph): string {
         .replace(/[^a-zA-Z0-9_]/g, "_")
         .replace(/^[^a-zA-Z_]/, `case_${idx + 1}_`)
         .toLowerCase();
+      const safeDoc = escapePyTripleDouble(`${a.id}: ${a.scenario}`);
       return `def test_${fnSlug}():
-    """${a.id}: ${a.scenario.replace(/"""/g, '\\"\\"\\"')}"""
+    """${safeDoc}"""
     payload = json.loads(${JSON.stringify(JSON.stringify(a.input))})
     expected = json.loads(${JSON.stringify(JSON.stringify(a.expected))})
     result = ${pyFn}(payload)
     for key, expected_val in expected.items():
         assert result.get(key) == expected_val, (
-            f"${a.id} mismatch on {key!r}: got {result.get(key)!r}, expected {expected_val!r}"
+            ${JSON.stringify(a.id)} + f" mismatch on {key!r}: got {result.get(key)!r}, expected {expected_val!r}"
         )`;
     })
     .join("\n\n\n");
@@ -194,7 +203,7 @@ export function compileToPytest(graph: IntentGraph): string {
     : `# TODO: Define \`${pyFn}\` in "${pyModule}" (or set \`intent.entrypoint: { module, function }\` in intent.yaml)\n# and adapt the assertion input shapes below to match your implementation.\n`;
 
   return `${header}
-"""Compiled RailSpec assertions for ${graph.id}."""
+"""Compiled RailSpec assertions for ${escapePyTripleDouble(graph.id)}."""
 
 ${pyEntrypointHeader}import json
 
