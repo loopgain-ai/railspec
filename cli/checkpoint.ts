@@ -69,11 +69,19 @@ export function resolveGitRoot(startDir: string): string | null {
 export function captureShadowCheckpoint(options: {
   repoRoot: string;
   sessionId: string;
+  episodeId?: string;
   iteration: number;
   previousRef?: string | null;
   enabled?: boolean;
 }): ShadowCheckpointResult {
-  const { repoRoot, sessionId, iteration, previousRef, enabled = true } = options;
+  const {
+    repoRoot,
+    sessionId,
+    episodeId,
+    iteration,
+    previousRef,
+    enabled = true,
+  } = options;
 
   const gitRoot = resolveGitRoot(repoRoot);
   if (!enabled || !gitRoot) {
@@ -147,7 +155,12 @@ export function captureShadowCheckpoint(options: {
     const commitSha = commitRes.stdout.trim();
 
     const safeSession = sanitizeRefSegment(sessionId);
-    const refName = `refs/railspec/snapshots/${safeSession}/iter-${iteration}`;
+    const baseRefName = `refs/railspec/snapshots/${safeSession}/iter-${iteration}`;
+    const refName =
+      episodeId &&
+      runGit(["rev-parse", "--verify", "--quiet", baseRefName], gitRoot).ok
+        ? `refs/railspec/snapshots/${safeSession}/${sanitizeRefSegment(episodeId)}/iter-${iteration}`
+        : baseRefName;
     const updateRes = runGit(["update-ref", refName, commitSha], gitRoot);
     if (!updateRes.ok) {
       return {

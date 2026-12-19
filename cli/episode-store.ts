@@ -8,9 +8,18 @@ import {
 import { randomBytes } from "node:crypto";
 import { join } from "node:path";
 import {
+  type ControlDecision,
+  ControlDecisionActionSchema,
   type ResetReason,
+  ResetReasonSchema,
   type VerificationPacket,
 } from "../src/ir/contract";
+
+export const TERMINAL_DECISION_ACTIONS = new Set<ControlDecision["action"]>([
+  "complete",
+  "escalate_gate2",
+  "rollback_and_escalate_gate2",
+]);
 
 export interface EpisodeState {
   version: 1;
@@ -22,6 +31,8 @@ export interface EpisodeState {
   baseline_ref: string | null;
   last_checkpoint_ref: string | null;
   updated_at: string;
+  /** Set by SessionStart or explicit reset so the next verification starts a fresh episode. */
+  pending_reset_reason?: ResetReason | null;
 }
 
 export interface AdvanceEpisodeOptions {
@@ -74,8 +85,103 @@ export function episodeLogFilePath(repoRoot: string, episodeId: string): string 
   return join(repoRoot, ".railspec", "episodes", `${safeId}.jsonl`);
 }
 
+export function episodeDecisionLogFilePath(
+  repoRoot: string,
+  episodeId: string
+): string {
+  const safeId = episodeId.replace(/[^a-zA-Z0-9._-]+/g, "_");
+  return join(repoRoot, ".railspec", "episodes", `${safeId}.decisions.jsonl`);
+}
+
+export function isTerminalDecisionAction(
+  action: string | null | undefined
+): boolean {
+  return (
+    typeof action === "string" &&
+    TERMINAL_DECISION_ACTIONS.has(action as ControlDecision["action"])
+  );
+}
+
+/**
+ * Reads the latest LoopGain ControlDecision action logged for `episodeId`
+ * from `.railspec/episodes/<episode_id>.decisions.jsonl`, if present.
+ */
+export function readLatestEpisodeDecisionAction(
+  repoRoot: string,
+  episodeId: string
+): ControlDecision["action"] | null {
+  const path = episodeDecisionLogFilePath(repoRoot, episodeId);
+  if (!existsSync(path)) return null;
+  try {
+    const lines = readFileSync(path, "utf8")
+      .split(/\r?\n/)
+      .map((l) => l.trim())
+      .filter(Boolean);
+    for (let i = lines.length - 1; i >= 0; i--) {
+      try {
+        const parsed = JSON.parse(lines[i]) as { action?: unknown };
+        const check = ControlDecisionActionSchema.safeParse(parsed?.action);
+        if (check.success) return check.data;
+      } catch {
+        // Skip malformed line and inspect preceding entry
+      }
+    }
+  } catch {
+    return null;
+  }
+  return null;
+}
+
+/**
+ * Marks all tracked spec episodes in `.railspec/episode-state.json` to rotate
+ * on the next verification (e.g. when a new agent session starts).
+ * Does not create `.railspec/` in repos that have no episode state yet, and
+ * preserves existing episode metadata so Studio still displays the last episode.
+ */
+export function markEpisodesPendingReset(
+  repoRoot: string,
+  reason: ResetReason = "new_task"
+): boolean {
+  const path = episodeStatePath(repoRoot);
+  if (!existsSync(path)) return false;
+  try {
+    const parsed = JSON.parse(
+      readFileSync(path, "utf8")
+    ) as Partial<EpisodeStateFile>;
+    if (!parsed || typeof parsed !== "object") return false;
+
+    const updated: Partial<EpisodeStateFile> = {
+      ...parsed,
+      pending_reset_reason: reason,
+    };
+
+    if (parsed.by_spec && typeof parsed.by_spec === "object") {
+      const nextBySpec: Record<string, EpisodeState> = {};
+      for (const [specKey, entry] of Object.entries(parsed.by_spec)) {
+        if (entry && typeof entry === "object") {
+          nextBySpec[specKey] = {
+            ...entry,
+            pending_reset_reason: reason,
+          };
+        }
+      }
+      updated.by_spec = nextBySpec;
+    }
+
+    writeFileSync(path, `${JSON.stringify(updated, null, 2)}\n`, "utf8");
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export interface EpisodeStateFile extends EpisodeState {
   by_spec?: Record<string, EpisodeState>;
+}
+
+function parsePendingResetReason(raw: unknown): ResetReason | null {
+  const check = ResetReasonSchema.safeParse(raw);
+  return check.success ? check.data : null;
 }
 
 export function readEpisodeState(
@@ -105,6 +211,9 @@ export function readEpisodeState(
       typeof candidate.spec_sha256 === "string" &&
       typeof candidate.iteration === "number"
     ) {
+      const pendingResetReason = parsePendingResetReason(
+        candidate.pending_reset_reason
+      );
       return {
         version: 1,
         session_id: candidate.session_id,
@@ -124,6 +233,7 @@ export function readEpisodeState(
           typeof candidate.updated_at === "string"
             ? candidate.updated_at
             : new Date().toISOString(),
+        ...(pendingResetReason ? { pending_reset_reason: pendingResetReason } : {}),
       };
     }
   } catch {
@@ -134,7 +244,9 @@ export function readEpisodeState(
 
 /**
  * Advances or rotates the active episode according to Hard Seam Invariant #4:
- * a new task, explicit `--new-episode`, or changed `spec.sha256` starts a fresh
+ * a new task, new session (`SessionStart` or changed `session_id`), terminal
+ * LoopGain decision (`complete` / `escalate_gate2` / `rollback_and_escalate_gate2`),
+ * explicit `--new-episode`, or changed `spec.sha256` starts a fresh
  * `episode_id` at `iteration = 1` with `reset_reason`.
  * Episodes are scoped per `spec_path` so root `intent.yaml` and feature specs
  * (`specs/*.intent.yaml`) maintain independent trajectories.
@@ -142,30 +254,67 @@ export function readEpisodeState(
 export function advanceEpisode(options: AdvanceEpisodeOptions): AdvancedEpisode {
   const existing = readEpisodeState(options.repoRoot, options.specPath);
 
-  const sessionId =
+  const explicitSessionId =
     options.sessionId?.trim() ||
     process.env.RAILSPEC_SESSION_ID?.trim() ||
-    existing?.session_id ||
-    generateId("sess");
+    null;
 
   const specChanged =
     existing !== null &&
     (existing.spec_sha256 !== options.specSha256 ||
       existing.spec_path !== options.specPath);
 
+  const explicitEpisodeId =
+    typeof options.episodeId === "string" && options.episodeId.trim().length > 0
+      ? options.episodeId.trim()
+      : null;
+
+  const explicitSameEpisode =
+    explicitEpisodeId !== null &&
+    existing !== null &&
+    explicitEpisodeId === existing.episode_id &&
+    options.newEpisode !== true;
+
   const explicitNewEpisode =
     options.newEpisode === true ||
-    (typeof options.episodeId === "string" &&
-      options.episodeId.trim().length > 0 &&
+    (explicitEpisodeId !== null &&
       existing !== null &&
-      options.episodeId.trim() !== existing.episode_id);
+      explicitEpisodeId !== existing.episode_id);
 
-  const shouldReset = existing === null || specChanged || explicitNewEpisode;
+  const pendingResetReason = existing?.pending_reset_reason ?? null;
+
+  const sessionChanged =
+    existing !== null &&
+    !explicitSameEpisode &&
+    explicitSessionId !== null &&
+    explicitSessionId !== existing.session_id;
+
+  const previousEpisodeTerminated =
+    existing !== null &&
+    !explicitSameEpisode &&
+    isTerminalDecisionAction(
+      readLatestEpisodeDecisionAction(options.repoRoot, existing.episode_id)
+    );
+
+  const shouldReset =
+    existing === null ||
+    specChanged ||
+    explicitNewEpisode ||
+    pendingResetReason !== null ||
+    sessionChanged ||
+    previousEpisodeTerminated;
+
+  const sessionId =
+    explicitSessionId ||
+    (pendingResetReason !== null ? generateId("sess") : null) ||
+    existing?.session_id ||
+    generateId("sess");
 
   if (shouldReset) {
-    const episodeId = options.episodeId?.trim() || generateId("ep");
+    const episodeId = explicitEpisodeId || generateId("ep");
     const resetReason: ResetReason =
-      options.resetReason ?? (specChanged ? "spec_changed" : "new_task");
+      options.resetReason ??
+      (specChanged ? "spec_changed" : pendingResetReason ?? "new_task");
     return {
       sessionId,
       episodeId,

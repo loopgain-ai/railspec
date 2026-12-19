@@ -35,7 +35,8 @@ import {
 } from "../src/runtime/guardrail";
 import { runWorkspaceDiffGate } from "./git-diff-gate";
 import { runVerification } from "./verifier";
-import { restoreShadowCheckpoint } from "./checkpoint";
+import { resolveGitRoot, restoreShadowCheckpoint } from "./checkpoint";
+import { markEpisodesPendingReset } from "./episode-store";
 import {
   invokeLoopGainController,
   resolveLoopGainCommand,
@@ -2217,7 +2218,31 @@ async function main() {
           process.exit(2);
         }
 
-        // Other non-PreToolUse lifecycle events (SessionStart, PreInvocation, etc.)
+        // Rotate episode state on SessionStart so the next edit starts a fresh trajectory
+        if (
+          normalizedHookEvent === "sessionstart" ||
+          normalizedHookEvent === "session_start"
+        ) {
+          const targetDir = workspaceSpec
+            ? dirname(workspaceSpec)
+            : primaryWorkspace;
+          if (targetDir) {
+            const gitRoot = resolveGitRoot(targetDir);
+            const repoRootRaw = gitRoot ?? resolve(targetDir);
+            const repoRoot = (() => {
+              try {
+                return realpathSync(repoRootRaw);
+              } catch {
+                return repoRootRaw;
+              }
+            })();
+            markEpisodesPendingReset(repoRoot, "new_task");
+          }
+          process.stdout.write("{}\n");
+          process.exit(0);
+        }
+
+        // Other non-PreToolUse lifecycle events (PreInvocation, etc.)
         // only sync active workspace context for RailSpec Studio and return empty JSON cleanly.
         if (
           normalizedHookEvent &&

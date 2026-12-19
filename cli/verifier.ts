@@ -416,6 +416,7 @@ export function runVerification(options: VerifyOptions): VerifyRunResult {
   const snap = captureShadowCheckpoint({
     repoRoot,
     sessionId: episode.sessionId,
+    episodeId: episode.episodeId,
     iteration: episode.iteration,
     previousRef: episode.previousCheckpointRef,
     enabled: options.noCheckpoint !== true,
