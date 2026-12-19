@@ -44,6 +44,14 @@ export interface ReleaseUpdateEmailInput {
   isBroadcast?: boolean;
 }
 
+export interface TeamsLeadEmailInput {
+  email: string;
+  company?: string;
+  role?: string;
+  teamSize?: string;
+  includeUpdates?: boolean;
+}
+
 const BULLET_COLORS = ["#38bdf8", "#a78bfa", "#34d399"] as const;
 
 export function escapeHtml(value: string): string {
@@ -298,6 +306,84 @@ export function buildNewSubscriberNotificationEmail(
       },
     ],
     ctaLabel: "Open Resend Audience",
+    ctaUrl: "https://resend.com/audiences",
+    includeBroadcastUnsubscribe: false,
+  });
+}
+
+export function buildTeamsWaitlistConfirmationEmail(options?: {
+  includeUpdates?: boolean;
+}): ConfirmationEmailContent {
+  const includeUpdates = options?.includeUpdates === true;
+  const introText = includeUpdates
+    ? "Thanks for joining the RailSpec Teams Early Access list on railspec.dev. We're onboarding engineering teams in batches and will reach out as spots open. Since you opted in, you'll also get general RailSpec release notes."
+    : "Thanks for joining the RailSpec Teams Early Access list on railspec.dev. We're onboarding engineering teams in batches and will reach out as spots open.";
+  const introHtml = includeUpdates
+    ? 'Thanks for joining the RailSpec Teams Early Access list on <a href="https://railspec.dev" style="color:#a5b4fc;text-decoration:none;">railspec.dev</a>. We\'re onboarding engineering teams in batches and will reach out as spots open. Since you opted in, you\'ll also get general RailSpec release notes.'
+    : 'Thanks for joining the RailSpec Teams Early Access list on <a href="https://railspec.dev" style="color:#a5b4fc;text-decoration:none;">railspec.dev</a>. We\'re onboarding engineering teams in batches and will reach out as spots open.';
+
+  return buildRailSpecEmailLayout({
+    subject: "You're on the RailSpec Teams Early Access list",
+    badgeText: "TEAMS EARLY ACCESS",
+    heading: "You're on the Teams Early Access list",
+    introText,
+    introHtml,
+    sectionLabel: "intent.yaml · WHAT'S COMING IN TEAMS",
+    highlights: [
+      {
+        title: "Shared org guardrail packs",
+        detail: "versioned policies across repos with adoption tracking.",
+      },
+      {
+        title: "GitHub PR Drift Bot",
+        detail:
+          "flags spec-to-code drift on PRs with /railspec ack reviewer approvals.",
+      },
+      {
+        title: "Slack approvals & audit logs",
+        detail:
+          "auto-expiring signed waivers for risky actions and 30–90 day searchable logs.",
+      },
+    ],
+    ctaLabel: "Explore RailSpec Studio",
+    ctaUrl: "https://railspec.dev",
+    includeBroadcastUnsubscribe: false,
+  });
+}
+
+export function buildNewTeamsLeadNotificationEmail(
+  lead: TeamsLeadEmailInput
+): EmailContent {
+  const subjectSuffix = lead.company ? ` (${lead.company})` : "";
+  return buildRailSpecEmailLayout({
+    subject: `New RailSpec Teams lead: ${lead.email}${subjectSuffix}`,
+    badgeText: "TEAMS LEAD",
+    heading: "New RailSpec Teams Early Access signup",
+    introText: `${lead.email} joined the RailSpec Teams Early Access list on railspec.dev.`,
+    sectionLabel: "LEAD DETAILS",
+    highlights: [
+      {
+        title: "Email",
+        detail: lead.email,
+      },
+      {
+        title: "Company",
+        detail: lead.company || "Not provided",
+      },
+      {
+        title: "Role",
+        detail: lead.role || "Not provided",
+      },
+      {
+        title: "Team size",
+        detail: lead.teamSize || "Not provided",
+      },
+      {
+        title: "Release notes opt-in",
+        detail: lead.includeUpdates ? "Yes (also added to updates)" : "No (Teams only)",
+      },
+    ],
+    ctaLabel: "Open Resend Audiences",
     ctaUrl: "https://resend.com/audiences",
     includeBroadcastUnsubscribe: false,
   });

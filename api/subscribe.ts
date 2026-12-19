@@ -121,6 +121,7 @@ export async function handleFetch(
   const config: SubscribeConfig = {
     apiKey: sourceEnv.RESEND_API_KEY,
     segmentId: sourceEnv.RESEND_SEGMENT_ID ?? sourceEnv.RESEND_AUDIENCE_ID,
+    teamsSegmentId: sourceEnv.RESEND_TEAMS_SEGMENT_ID,
     fromEmail: sourceEnv.RESEND_FROM_EMAIL,
     notifyEmail: sourceEnv.RESEND_NOTIFY_EMAIL,
   };
