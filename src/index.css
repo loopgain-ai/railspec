@@ -77,3 +77,34 @@ body {
     transform: scale(0.92);
   }
 }
+
+/* Interactive walkthrough spotlight ring & tap hint (static under reduced motion) */
+.rs-tour-ring {
+  @media (prefers-reduced-motion: no-preference) {
+    animation: rs-tour-glow 2s ease-in-out infinite;
+  }
+}
+
+@keyframes rs-tour-glow {
+  0%, 100% {
+    box-shadow: 0 0 0 4px rgba(99, 102, 241, 0.22), 0 0 22px rgba(99, 102, 241, 0.35);
+  }
+  50% {
+    box-shadow: 0 0 0 7px rgba(99, 102, 241, 0.14), 0 0 30px rgba(129, 140, 248, 0.55);
+  }
+}
+
+.rs-tour-hint-pill {
+  @media (prefers-reduced-motion: no-preference) {
+    animation: rs-tour-bob 1.8s ease-in-out infinite;
+  }
+}
+
+@keyframes rs-tour-bob {
+  0%, 100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-2.5px);
+  }
+}

@@ -147,7 +147,10 @@ export function CounterexamplePanel({
   const bindingLabels = new Map(graph.bindings.map((b) => [b.id, b.phrase]));
 
   return (
-    <div className="bg-zinc-900 border border-zinc-800 rounded-xl p-4 space-y-4">
+    <div
+      data-tour="edge-case-panel"
+      className="bg-zinc-900 border border-zinc-800 rounded-xl p-4 space-y-4"
+    >
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
           <span className="text-xs font-medium uppercase tracking-wider text-zinc-400">
@@ -194,6 +197,7 @@ export function CounterexamplePanel({
           )}
           {!isRealProjectMode && (
             <button
+              data-tour="generate-edge-cases-btn"
               onClick={handleGenerate}
               disabled={loading}
               className={`text-xs px-3 py-1.5 rounded font-medium disabled:opacity-50 ${
@@ -223,7 +227,7 @@ export function CounterexamplePanel({
       {/* Active Probe Cards (interactive options) */}
       {orderedCases.length > 0 && (
         <div className="space-y-3">
-          {orderedCases.map((c) => {
+          {orderedCases.map((c, cardIdx) => {
             const resolved = findLockedAssertion(c);
             const linkedPhrase = c.binding_id
               ? bindingLabels.get(c.binding_id)
@@ -231,6 +235,7 @@ export function CounterexamplePanel({
             return (
               <div
                 key={c.id}
+                data-tour={cardIdx === 0 ? "edge-case-card" : undefined}
                 className={`rounded-lg border p-3 space-y-2.5 transition ${
                   resolved
                     ? "bg-emerald-950/20 border-emerald-500/40"
