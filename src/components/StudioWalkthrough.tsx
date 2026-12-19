@@ -4,6 +4,9 @@ import { type StudioPhase } from "../mcp/useMcpAppBridge";
 export const WALKTHROUGH_STORAGE_KEY =
   "railspec:v0.1:studio-walkthrough-dismissed";
 
+export const AGENT_SETUP_PROMPT =
+  "Read https://railspec.dev/llms.txt and set up RailSpec for this repository.";
+
 export function isWalkthroughDismissed(): boolean {
   try {
     return localStorage.getItem(WALKTHROUGH_STORAGE_KEY) === "1";
@@ -78,9 +81,17 @@ export function StudioWalkthrough({
   const [stepIndex, setStepIndex] = useState(0);
   const [targetRect, setTargetRect] = useState<Rect | null>(null);
   const [domTick, setDomTick] = useState(0);
+  const [promptCopied, setPromptCopied] = useState(false);
   const popoverRef = useRef<HTMLDivElement>(null);
   const prevIssueCountRef = useRef(state.issueCount);
   const [popoverSize, setPopoverSize] = useState({ width: 360, height: 220 });
+
+  function handleCopyAgentPrompt() {
+    navigator.clipboard?.writeText(AGENT_SETUP_PROMPT).then(() => {
+      setPromptCopied(true);
+      window.setTimeout(() => setPromptCopied(false), 2200);
+    }).catch(() => {});
+  }
 
   // Reset to welcome step whenever walkthrough is re-opened
   useEffect(() => {
@@ -503,16 +514,25 @@ export function StudioWalkthrough({
                 </span>
               </div>
               <p className="text-[11px] text-zinc-300 leading-relaxed">
-                For real repos, connect RailSpec to your AI coding agent via{" "}
+                For real repos, paste a 1-line setup prompt into your AI coding
+                agent (or run{" "}
                 <code className="font-mono text-zinc-200">
                   npx railspec setup
-                </code>{" "}
-                — your agent creates and syncs{" "}
+                </code>
+                ) — your agent creates and syncs{" "}
                 <code className="font-mono text-emerald-300">intent.yaml</code>{" "}
-                and tests automatically (no API key needed). Or draft/inspect a
-                spec manually here with{" "}
-                <strong className="text-zinc-100">Blank Spec / Load</strong>.
+                and tests automatically (no API key needed).
               </p>
+              <button
+                type="button"
+                onClick={handleCopyAgentPrompt}
+                title={`Copies: "${AGENT_SETUP_PROMPT}"`}
+                className="mt-1 inline-flex items-center gap-1.5 text-[11px] px-2.5 py-1 rounded-md border border-emerald-500/40 bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-200 font-medium transition cursor-pointer"
+              >
+                {promptCopied
+                  ? "✓ Prompt copied — paste in agent chat"
+                  : "Copy Agent Setup Prompt"}
+              </button>
             </div>
           </div>
 
@@ -809,13 +829,11 @@ export function StudioWalkthrough({
             {stepIndex === TOTAL_GUIDED_STEPS && (
               <button
                 type="button"
-                onClick={() => {
-                  onStartBlankSpec();
-                  onDismiss();
-                }}
-                className="text-xs px-2.5 py-1.5 rounded-md border border-emerald-500/40 bg-emerald-950/30 hover:border-emerald-400 text-emerald-200 font-medium transition"
+                onClick={handleCopyAgentPrompt}
+                title={`Copies: "${AGENT_SETUP_PROMPT}"`}
+                className="text-xs px-2.5 py-1.5 rounded-md border border-emerald-500/40 bg-emerald-950/30 hover:border-emerald-400 text-emerald-200 font-medium transition cursor-pointer"
               >
-                + Start Blank Spec
+                {promptCopied ? "✓ Prompt Copied" : "Copy Agent Prompt"}
               </button>
             )}
             <button

@@ -4,6 +4,25 @@
 
 Describe a feature in plain English, and your coding agent maps fuzzy phrases to your real schema and works out edge cases with you in one diffable `intent.yaml`. RailSpec compiles locked edge cases into Vitest or pytest suites, blocks rule-breaking tool calls deterministically (no `eval`, no LLM in the loop), and flags spec-to-code drift in CI.
 
+## Agent Self-Setup Instructions (Read & Execute)
+
+If the user asked you to set up RailSpec for their repository, follow these steps directly (requires Node.js >= 20, no external LLM API key needed):
+
+1. **Verify Node.js >= 20**: Run `node -v`.
+2. **Install the integration for your current coding agent harness**:
+   - **Antigravity**: `npx railspec setup antigravity --install ~/.gemini/config/plugins/railspec`
+   - **Claude Code (per-repo)**: `npx railspec setup claude --install .`
+   - **Claude Desktop (global)**: `npx railspec setup claude-desktop --install`
+   - **OpenAI Codex**: `npx railspec setup codex`
+   - **Cursor / Grok Build (per-repo)**: `npx railspec setup cursor --install .`
+3. **Initialize a repo-level `intent.yaml`** (if `./intent.yaml` does not already exist):
+   - Run `npx railspec init` (or create `./intent.yaml` using the `intent_write` MCP tool).
+   - Inspect the repo's build/test scripts and add baseline runtime guardrails in `invariants[]` (for example: `command !invokes 'rm -rf'`, `command !invokes 'git push --force'`, `command !invokes 'git commit --no-verify'`, and `path !endsWith '.env'` with `tools: ["file_write"]` and `on_violation: require_approval`).
+4. **Verify the setup**:
+   - Run `npx railspec validate --spec ./intent.yaml` and `npx railspec drift --spec ./intent.yaml`.
+5. **Confirm & offer Studio**:
+   - Summarize what was installed and which guardrails are active, and offer to open RailSpec Studio (`intent_open_studio` via MCP or `npx railspec studio --spec ./intent.yaml`) or spec out the user's next feature under `specs/<feature>.intent.yaml`.
+
 ## Key Links
 
 - Website: https://railspec.dev/

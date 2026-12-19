@@ -111,6 +111,14 @@ RailSpec supports two complementary ways to organize `intent.yaml` files—you c
 
 Requires **Node.js ≥ 20**. Published on npm as [`railspec`](https://www.npmjs.com/package/railspec) with both the CLI (`railspec`) and MCP server (`railspec-mcp`) binaries included.
 
+### 0. Set up your coding agent with a single prompt
+
+Paste this into **Antigravity, Claude Code, Claude Desktop, OpenAI Codex, or Grok Build/Cursor** — your agent reads [`railspec.dev/llms.txt`](https://railspec.dev/llms.txt), wires up MCP + hooks for its harness, and initializes `intent.yaml` automatically (no external API key needed):
+
+```text
+Read https://railspec.dev/llms.txt and set up RailSpec for this repository.
+```
+
 ### 1. CLI & CI (`npx railspec`)
 
 ```bash
