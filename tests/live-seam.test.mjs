@@ -332,3 +332,202 @@ test("detectGraphDrift flags duplicate and conflicting invariant rules", async (
   assert.ok(report.findings.some((f) => f.id === "invariant-dup-rule-inv-02"));
   assert.ok(report.findings.some((f) => f.id === "invariant-conflict-inv-04"));
 });
+
+test("Episode auto-rotation: rotates on SessionStart, terminal LoopGain decisions, and changed session_id, while keeping non-terminal iterations together", () => {
+  const repo = setupTempRepo();
+  const scratchDir = mkdtempSync(join(tmpdir(), "railspec-autorotate-lg-"));
+  try {
+    const readState = () =>
+      JSON.parse(
+        readFileSync(join(repo.dir, ".railspec", "episode-state.json"), "utf8")
+      );
+    const readLastPacket = (episodeId) => {
+      const lines = readFileSync(
+        join(repo.dir, ".railspec", "episodes", `${episodeId}.jsonl`),
+        "utf8"
+      )
+        .trim()
+        .split("\n");
+      return JSON.parse(lines[lines.length - 1]);
+    };
+
+    const runPostEdit = (controllerCmd, extraPayload = {}) => {
+      const res = spawnSync(
+        process.execPath,
+        [
+          CLI_BIN,
+          "hook",
+          "--format",
+          "antigravity",
+          "--mode",
+          "shadow",
+          "--loopgain-cmd",
+          controllerCmd,
+        ],
+        {
+          input: JSON.stringify({
+            hookEventName: "PostToolUse",
+            cwd: repo.dir,
+            workspacePaths: [repo.dir],
+            toolCall: { name: "edit_file", args: { Path: repo.srcFile } },
+            ...extraPayload,
+          }),
+          encoding: "utf8",
+        }
+      );
+      assert.equal(res.status, 0, res.stderr || res.stdout);
+      assert.equal(res.stdout.trim(), "{}");
+      return readState();
+    };
+
+    const continueController = makeMockControllerCmd(scratchDir, "continue-lg", {
+      state: "CONVERGING",
+      action: "continue",
+      pattern: "none",
+      current_error: 2.0,
+    });
+    const completeController = makeMockControllerCmd(scratchDir, "complete-lg", {
+      state: "TARGET_MET",
+      action: "complete",
+      pattern: "none",
+      current_error: 0.0,
+      best_error: 0.0,
+    });
+    const gate2Controller = makeMockControllerCmd(scratchDir, "gate2-lg", {
+      state: "STALLING",
+      action: "escalate_gate2",
+      pattern: "flatline_stall",
+      current_error: 3.0,
+    });
+    const rollbackGate2Controller = makeMockControllerCmd(
+      scratchDir,
+      "rollback-gate2-lg",
+      {
+        state: "DIVERGING",
+        action: "rollback_and_escalate_gate2",
+        pattern: "diverging_spike",
+        current_error: 6.0,
+      }
+    );
+    const gate3Controller = makeMockControllerCmd(scratchDir, "gate3-lg", {
+      admitted: false,
+      state: "REJECTED_INTEGRITY",
+      action: "escalate_gate3",
+      pattern: "integrity_violation",
+    });
+
+    // 1. SessionStart before any episode exists should be a clean no-op (no .railspec/ created)
+    const preInitSession = spawnSync(
+      process.execPath,
+      [CLI_BIN, "hook", "--format", "antigravity"],
+      {
+        input: JSON.stringify({
+          hookEventName: "SessionStart",
+          cwd: repo.dir,
+          workspacePaths: [repo.dir],
+        }),
+        encoding: "utf8",
+      }
+    );
+    assert.equal(preInitSession.status, 0);
+    assert.equal(preInitSession.stdout.trim(), "{}");
+    assert.equal(existsSync(join(repo.dir, ".railspec")), false);
+
+    // 2. First edit starts ep1 (iter 1, reset_reason: "new_task"); second edit with continue stays on ep1 (iter 2)
+    writeFileSync(repo.srcFile, "export const version = 'e1';\n", "utf8");
+    const st1 = runPostEdit(continueController);
+    const ep1 = st1.episode_id;
+    assert.equal(st1.iteration, 1);
+    assert.equal(readLastPacket(ep1).reset_reason, "new_task");
+
+    writeFileSync(repo.srcFile, "export const version = 'e2';\n", "utf8");
+    const st2 = runPostEdit(continueController);
+    assert.equal(st2.episode_id, ep1);
+    assert.equal(st2.iteration, 2);
+    assert.equal(readLastPacket(ep1).reset_reason, null);
+
+    // 3. Non-terminal escalate_gate3 does NOT rotate on the next edit
+    writeFileSync(repo.srcFile, "export const version = 'e3';\n", "utf8");
+    const st3 = runPostEdit(gate3Controller);
+    assert.equal(st3.episode_id, ep1);
+    assert.equal(st3.iteration, 3);
+
+    writeFileSync(repo.srcFile, "export const version = 'e4';\n", "utf8");
+    const st4 = runPostEdit(completeController);
+    assert.equal(st4.episode_id, ep1);
+    assert.equal(st4.iteration, 4);
+
+    // 4. Previous episode hit terminal `complete` -> next edit rotates to ep2 (iter 1, reset_reason: "new_task")
+    writeFileSync(repo.srcFile, "export const version = 'e5';\n", "utf8");
+    const st5 = runPostEdit(gate2Controller);
+    const ep2 = st5.episode_id;
+    assert.notEqual(ep2, ep1);
+    assert.equal(st5.iteration, 1);
+    assert.equal(readLastPacket(ep2).reset_reason, "new_task");
+
+    // 5. Previous episode hit terminal `escalate_gate2` -> next edit rotates to ep3
+    writeFileSync(repo.srcFile, "export const version = 'e6';\n", "utf8");
+    const st6 = runPostEdit(rollbackGate2Controller);
+    const ep3 = st6.episode_id;
+    assert.notEqual(ep3, ep2);
+    assert.equal(st6.iteration, 1);
+    assert.equal(readLastPacket(ep3).reset_reason, "new_task");
+
+    // 6. Previous episode hit terminal `rollback_and_escalate_gate2` -> next edit rotates to ep4
+    writeFileSync(repo.srcFile, "export const version = 'e7';\n", "utf8");
+    const st7 = runPostEdit(continueController);
+    const ep4 = st7.episode_id;
+    const sessBeforeStart = st7.session_id;
+    assert.notEqual(ep4, ep3);
+    assert.equal(st7.iteration, 1);
+    assert.equal(readLastPacket(ep4).reset_reason, "new_task");
+
+    // 7. SessionStart marks ep4 for reset (preserving ep4 metadata until next edit) -> next edit rotates to ep5
+    const sessionStartRes = spawnSync(
+      process.execPath,
+      [CLI_BIN, "hook", "--format", "antigravity"],
+      {
+        input: JSON.stringify({
+          hookEventName: "SessionStart",
+          cwd: repo.dir,
+          workspacePaths: [repo.dir],
+        }),
+        encoding: "utf8",
+      }
+    );
+    assert.equal(sessionStartRes.status, 0);
+    assert.equal(sessionStartRes.stdout.trim(), "{}");
+    const stateAfterSessionStart = readState();
+    assert.equal(stateAfterSessionStart.episode_id, ep4);
+    assert.equal(stateAfterSessionStart.pending_reset_reason, "new_task");
+
+    writeFileSync(repo.srcFile, "export const version = 'e8';\n", "utf8");
+    const st8 = runPostEdit(continueController);
+    const ep5 = st8.episode_id;
+    assert.notEqual(ep5, ep4);
+    assert.notEqual(st8.session_id, sessBeforeStart);
+    assert.equal(st8.iteration, 1);
+    assert.equal(st8.pending_reset_reason, undefined);
+    assert.equal(readLastPacket(ep5).reset_reason, "new_task");
+
+    // Subsequent edit in the same new session continues ep5 (iter 2)
+    writeFileSync(repo.srcFile, "export const version = 'e9';\n", "utf8");
+    const st9 = runPostEdit(continueController);
+    assert.equal(st9.episode_id, ep5);
+    assert.equal(st9.iteration, 2);
+    assert.equal(readLastPacket(ep5).reset_reason, null);
+
+    // 8. Explicit host session_id change also rotates episode_id
+    writeFileSync(repo.srcFile, "export const version = 'e10';\n", "utf8");
+    const st10 = runPostEdit(continueController, {
+      session_id: "sess_host_new_42",
+    });
+    assert.notEqual(st10.episode_id, ep5);
+    assert.equal(st10.session_id, "sess_host_new_42");
+    assert.equal(st10.iteration, 1);
+    assert.equal(readLastPacket(st10.episode_id).reset_reason, "new_task");
+  } finally {
+    rmSync(repo.dir, { recursive: true, force: true });
+    rmSync(scratchDir, { recursive: true, force: true });
+  }
+});
