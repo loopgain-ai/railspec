@@ -17,6 +17,7 @@ import {
 import { GuardrailEngine, type Invariant } from "../runtime/guardrail";
 import { type StudioPhase } from "../mcp/useMcpAppBridge";
 import { type DocSectionId } from "./docsMeta";
+import { TeamsWaitlistModal } from "./TeamsWaitlistModal";
 import { version as PACKAGE_VERSION } from "../../package.json";
 import phase1Screenshot from "../../docs/screenshots/phase1-typed-nl.png";
 import phase3Screenshot from "../../docs/screenshots/phase3-guardrails.png";
@@ -815,6 +816,7 @@ export function LandingPage({ onOpenStudio, onOpenDocs }: LandingPageProps) {
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [announcement, setAnnouncement] = useState<string>("");
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [teamsModalOpen, setTeamsModalOpen] = useState(false);
   const copyTimerRef = useRef<number | null>(null);
 
   const activeDemo = useMemo(
@@ -2183,12 +2185,13 @@ export function LandingPage({ onOpenStudio, onOpenDocs }: LandingPageProps) {
                   </ul>
                 </div>
                 <div className="mt-8">
-                  <a
-                    href="#updates"
-                    className="block w-full text-center rounded-lg bg-indigo-500 px-4 py-2.5 text-sm font-semibold text-white hover:bg-indigo-400 transition"
+                  <button
+                    type="button"
+                    onClick={() => setTeamsModalOpen(true)}
+                    className="block w-full text-center rounded-lg bg-indigo-500 px-4 py-2.5 text-sm font-semibold text-white hover:bg-indigo-400 transition cursor-pointer"
                   >
                     Join Teams Early Access
-                  </a>
+                  </button>
                 </div>
               </div>
             </div>
@@ -2528,6 +2531,11 @@ export function LandingPage({ onOpenStudio, onOpenDocs }: LandingPageProps) {
           </nav>
         </div>
       </footer>
+
+      <TeamsWaitlistModal
+        open={teamsModalOpen}
+        onClose={() => setTeamsModalOpen(false)}
+      />
     </div>
   );
 }
