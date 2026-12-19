@@ -32,6 +32,8 @@ export interface RailSpecEmailLayoutOptions {
   ctaLabel: string;
   ctaUrl: string;
   includeBroadcastUnsubscribe?: boolean;
+  unsubscribeUrl?: string;
+  footerReason?: string;
 }
 
 export interface ReleaseUpdateEmailInput {
@@ -85,6 +87,8 @@ export function buildRailSpecEmailLayout(
     ctaLabel,
     ctaUrl,
     includeBroadcastUnsubscribe = false,
+    unsubscribeUrl,
+    footerReason,
   } = options;
 
   const safeCtaUrl = sanitizeHref(ctaUrl);
@@ -105,15 +109,24 @@ export function buildRailSpecEmailLayout(
     })
     .join("\n");
 
+  const defaultConfirmationReason =
+    "You received this confirmation because you subscribed to RailSpec updates on railspec.dev.";
+  const confirmationReason = footerReason?.trim() || defaultConfirmationReason;
+  const safeUnsubscribeUrl = unsubscribeUrl ? sanitizeHref(unsubscribeUrl) : null;
+
   const footerHtml = includeBroadcastUnsubscribe
     ? `You received this update because you subscribed on railspec.dev. No spam, no third-party tracking. <a href="{{{RESEND_UNSUBSCRIBE_URL}}}" style="color:#a1a1aa;text-decoration:underline;">Unsubscribe</a>.`
-    : `You received this confirmation because you subscribed to RailSpec updates on railspec.dev. No spam, no third-party tracking, and you can unsubscribe anytime from any future update.`;
+    : safeUnsubscribeUrl
+      ? `${escapeHtml(confirmationReason)} No spam, no third-party tracking. <a href="${safeUnsubscribeUrl}" style="color:#a1a1aa;text-decoration:underline;">Unsubscribe</a>.`
+      : `${escapeHtml(confirmationReason)} No spam, no third-party tracking, and you can unsubscribe anytime from any future email.`;
 
   const senderHtml = `${escapeHtml(SENDER_NAME)}, ${escapeHtml(SENDER_MAILING_ADDRESS)} &middot; <a href="mailto:${SENDER_CONTACT_EMAIL}" style="color:#a1a1aa;text-decoration:underline;">${SENDER_CONTACT_EMAIL}</a>`;
 
   const footerText = includeBroadcastUnsubscribe
     ? "You received this update because you subscribed on railspec.dev.\nUnsubscribe: {{{RESEND_UNSUBSCRIBE_URL}}}\nRailSpec · https://railspec.dev\n" + SENDER_LINE
-    : "You received this confirmation because you subscribed on railspec.dev.\nNo spam, no third-party tracking, unsubscribe anytime from any future update.\nRailSpec · https://railspec.dev\n" + SENDER_LINE;
+    : safeUnsubscribeUrl
+      ? `${confirmationReason}\nUnsubscribe: ${unsubscribeUrl!.trim()}\nRailSpec · https://railspec.dev\n` + SENDER_LINE
+      : `${confirmationReason}\nNo spam, no third-party tracking, unsubscribe anytime from any future email.\nRailSpec · https://railspec.dev\n` + SENDER_LINE;
 
   const text = [
     heading,
@@ -254,7 +267,9 @@ ${highlightRowsHtml}
   return { subject, html, text };
 }
 
-export function buildConfirmationEmail(): ConfirmationEmailContent {
+export function buildConfirmationEmail(options?: {
+  unsubscribeUrl?: string;
+}): ConfirmationEmailContent {
   return buildRailSpecEmailLayout({
     subject: "You're subscribed to RailSpec updates",
     badgeText: "CONFIRMED",
@@ -283,6 +298,7 @@ export function buildConfirmationEmail(): ConfirmationEmailContent {
     ctaLabel: "Launch RailSpec Studio",
     ctaUrl: "https://railspec.dev",
     includeBroadcastUnsubscribe: false,
+    unsubscribeUrl: options?.unsubscribeUrl,
   });
 }
 
@@ -313,6 +329,7 @@ export function buildNewSubscriberNotificationEmail(
 
 export function buildTeamsWaitlistConfirmationEmail(options?: {
   includeUpdates?: boolean;
+  unsubscribeUrl?: string;
 }): ConfirmationEmailContent {
   const includeUpdates = options?.includeUpdates === true;
   const introText = includeUpdates
@@ -332,22 +349,38 @@ export function buildTeamsWaitlistConfirmationEmail(options?: {
     highlights: [
       {
         title: "Shared org guardrail packs",
-        detail: "versioned policies across repos with adoption tracking.",
+        detail: "across repos, with version & adoption tracking.",
       },
       {
         title: "GitHub PR Drift Bot",
         detail:
-          "flags spec-to-code drift on PRs with /railspec ack reviewer approvals.",
+          "silent when clean, flags drift & lets reviewers approve with /railspec ack.",
       },
       {
-        title: "Slack approvals & audit logs",
+        title: "Slack approval prompts",
+        detail: "for risky actions with auto-expiring signed waivers.",
+      },
+      {
+        title: "30–90 day searchable team audit log",
+        detail: "with CSV/JSON export.",
+      },
+      {
+        title: "Hosted Studio",
         detail:
-          "auto-expiring signed waivers for risky actions and 30–90 day searchable logs.",
+          "with Git sync, BYOK, and free Stakeholder Reviewers (PM, Finance, Security).",
+      },
+      {
+        title: "Zero lock-in",
+        detail:
+          "local intent.yaml, lockfiles & hooks keep working even offline.",
       },
     ],
     ctaLabel: "Explore RailSpec Studio",
     ctaUrl: "https://railspec.dev",
     includeBroadcastUnsubscribe: false,
+    unsubscribeUrl: options?.unsubscribeUrl,
+    footerReason:
+      "You received this confirmation because you joined the RailSpec Teams Early Access list on railspec.dev.",
   });
 }
 
