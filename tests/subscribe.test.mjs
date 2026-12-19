@@ -407,6 +407,10 @@ test("subscribe handler supports Teams Early Access segment, optional metadata, 
   assert.ok(userConfirm, "expected Teams confirmation email");
   assert.match(userConfirm.body.subject, /Teams Early Access/);
   assert.match(userConfirm.body.html, /TEAMS EARLY ACCESS/);
+  assert.match(userConfirm.body.html, /Hosted Studio/);
+  assert.match(userConfirm.body.html, /Zero lock-in/);
+  assert.match(userConfirm.body.html, /CSV\/JSON export/);
+  assert.match(userConfirm.body.html, /joined the RailSpec Teams Early Access list/);
   assert.doesNotMatch(userConfirm.body.text, /general RailSpec release notes/i);
 
   const ownerAlert = emailCalls.find((c) => c.body.to.includes("owner@railspec.dev"));
@@ -511,4 +515,134 @@ test("subscribe handler supports Teams Early Access segment, optional metadata, 
   );
   assert.equal(apiRes.status, 200);
   assert.deepEqual(apiCalls[0].body.segments, [{ id: "seg_teams_env" }]);
+});
+
+test("confirmation emails include signed unsubscribe link + RFC 8058 headers and /api/unsubscribe handles GET/POST", async () => {
+  const { handleSubscribeRequest } = await loadTsModule("server/subscribe.ts");
+  const { handleUnsubscribeFetch } = await loadTsModule("api/unsubscribe.ts");
+  const { onRequest } = await loadTsModule("functions/api/unsubscribe.ts");
+
+  const sentCalls = [];
+  const subscribeRes = await handleSubscribeRequest(
+    {
+      list: "teams",
+      email: "unsub-test@acme.dev",
+      company: "Acme",
+    },
+    {
+      apiKey: "re_live_key",
+      segmentId: "seg_updates",
+      teamsSegmentId: "seg_teams",
+      notifyEmail: "owner@railspec.dev",
+    },
+    async (url, init) => {
+      sentCalls.push({ url, body: init.body ? JSON.parse(init.body) : null });
+      return new Response(JSON.stringify({ id: "ok" }), { status: 200 });
+    }
+  );
+  assert.equal(subscribeRes.status, 200);
+
+  const confirmCall = sentCalls.find(
+    (c) =>
+      c.url === "https://api.resend.com/emails" &&
+      c.body?.to?.includes("unsub-test@acme.dev")
+  );
+  assert.ok(confirmCall, "expected confirmation email");
+  assert.equal(
+    confirmCall.body.headers?.["List-Unsubscribe-Post"],
+    "List-Unsubscribe=One-Click"
+  );
+  const listUnsubHeader = confirmCall.body.headers?.["List-Unsubscribe"];
+  assert.match(listUnsubHeader, /^<https:\/\/railspec\.dev\/api\/unsubscribe\?.+>$/);
+
+  const unsubUrl = listUnsubHeader.slice(1, -1);
+  assert.ok(confirmCall.body.text.includes(`Unsubscribe: ${unsubUrl}`));
+  assert.match(confirmCall.body.html, /Unsubscribe<\/a>/);
+
+  // Owner alert must NOT include List-Unsubscribe header
+  const ownerCall = sentCalls.find(
+    (c) =>
+      c.url === "https://api.resend.com/emails" &&
+      c.body?.to?.includes("owner@railspec.dev")
+  );
+  assert.ok(ownerCall);
+  assert.equal(ownerCall.body.headers, undefined);
+
+  const env = {
+    RESEND_API_KEY: "re_live_key",
+    RESEND_SEGMENT_ID: "seg_updates",
+    RESEND_TEAMS_SEGMENT_ID: "seg_teams",
+  };
+
+  // Tampered token is rejected with 400 and never calls Resend
+  let resendCalled = false;
+  const tamperedUrl = unsubUrl.replace(/token=[^&]+/, "token=invalid_token");
+  const badRes = await handleUnsubscribeFetch(
+    new Request(tamperedUrl, { method: "POST" }),
+    env,
+    async () => {
+      resendCalled = true;
+      return new Response("{}", { status: 200 });
+    }
+  );
+  assert.equal(badRes.status, 400);
+  assert.equal(resendCalled, false);
+  assert.equal(badRes.headers.get("referrer-policy"), "no-referrer");
+
+  // GET renders confirmation form without calling Resend (safe against link scanners)
+  const getRes = await handleUnsubscribeFetch(
+    new Request(unsubUrl, { method: "GET" }),
+    env,
+    async () => {
+      resendCalled = true;
+      return new Response("{}", { status: 200 });
+    }
+  );
+  assert.equal(getRes.status, 200);
+  assert.equal(resendCalled, false);
+  const getHtml = await getRes.text();
+  assert.match(getHtml, /Confirm unsubscribe/);
+  assert.match(getHtml, /unsub-test@acme\.dev/);
+
+  // POST marks contact unsubscribed globally and removes from seg_teams
+  const unsubApiCalls = [];
+  const postRes = await handleUnsubscribeFetch(
+    new Request(unsubUrl, { method: "POST" }),
+    env,
+    async (url, init) => {
+      unsubApiCalls.push({
+        url,
+        method: init.method,
+        body: init.body ? JSON.parse(init.body) : null,
+      });
+      return new Response(JSON.stringify({ id: "ok" }), { status: 200 });
+    }
+  );
+  assert.equal(postRes.status, 200);
+  assert.equal(postRes.headers.get("cache-control"), "no-store");
+  assert.equal(postRes.headers.get("x-content-type-options"), "nosniff");
+  const postHtml = await postRes.text();
+  assert.match(postHtml, /You&#39;ve been unsubscribed|You've been unsubscribed/);
+  assert.equal(unsubApiCalls.length, 2);
+  assert.equal(
+    unsubApiCalls[0].url,
+    "https://api.resend.com/contacts/unsub-test%40acme.dev"
+  );
+  assert.equal(unsubApiCalls[0].method, "PATCH");
+  assert.deepEqual(unsubApiCalls[0].body, { unsubscribed: true });
+  assert.equal(
+    unsubApiCalls[1].url,
+    "https://api.resend.com/contacts/unsub-test%40acme.dev/segments/seg_teams"
+  );
+  assert.equal(unsubApiCalls[1].method, "DELETE");
+
+  // Cloudflare Pages Function delegates properly
+  const pagesRes = await onRequest({
+    request: new Request("https://railspec.dev/api/unsubscribe", {
+      method: "PUT",
+    }),
+    env: {},
+  });
+  assert.equal(pagesRes.status, 405);
+  assert.equal(pagesRes.headers.get("allow"), "GET, POST");
 });

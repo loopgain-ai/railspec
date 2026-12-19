@@ -124,6 +124,7 @@ export async function handleFetch(
     teamsSegmentId: sourceEnv.RESEND_TEAMS_SEGMENT_ID,
     fromEmail: sourceEnv.RESEND_FROM_EMAIL,
     notifyEmail: sourceEnv.RESEND_NOTIFY_EMAIL,
+    unsubscribeSecret: sourceEnv.UNSUBSCRIBE_SECRET,
   };
 
   const result = await handleSubscribeRequest(body, config, fetchImpl);

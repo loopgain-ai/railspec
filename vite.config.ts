@@ -11,6 +11,7 @@ import {
   handleSubscribeRequest,
   type SubscribeConfig,
 } from "./server/subscribe";
+import { handleUnsubscribeRequest } from "./server/unsubscribe";
 
 const MAX_BODY_BYTES = 128 * 1024;
 
@@ -104,6 +105,26 @@ function createLlmMiddleware(
       return;
     }
 
+    if (urlPath === "/api/unsubscribe") {
+      const parsed = new URL(req.url ?? "/api/unsubscribe", "http://localhost");
+      const result = await handleUnsubscribeRequest(
+        {
+          method: req.method ?? "GET",
+          email: parsed.searchParams.get("email"),
+          list: parsed.searchParams.get("list"),
+          token: parsed.searchParams.get("token"),
+        },
+        subscribeConfig
+      );
+      res.statusCode = result.status;
+      res.setHeader("Content-Type", "text/html; charset=utf-8");
+      res.setHeader("X-Content-Type-Options", "nosniff");
+      res.setHeader("Cache-Control", "no-store");
+      res.setHeader("Referrer-Policy", "no-referrer");
+      res.end(result.html);
+      return;
+    }
+
     if (urlPath !== "/api/llm") {
       next();
       return;
@@ -156,6 +177,7 @@ export default defineConfig(({ mode }) => {
     teamsSegmentId: env.RESEND_TEAMS_SEGMENT_ID,
     fromEmail: env.RESEND_FROM_EMAIL,
     notifyEmail: env.RESEND_NOTIFY_EMAIL,
+    unsubscribeSecret: env.UNSUBSCRIBE_SECRET,
   };
 
   return {

@@ -6,6 +6,7 @@ import {
   DEFAULT_FROM_EMAIL,
   type EmailContent,
 } from "./subscribe-email";
+import { buildUnsubscribeUrl } from "./unsubscribe";
 
 export type SubscribeList = "updates" | "teams";
 
@@ -18,6 +19,8 @@ export interface SubscribeConfig {
   teamsSegmentId?: string;
   fromEmail?: string;
   notifyEmail?: string;
+  unsubscribeSecret?: string;
+  publicBaseUrl?: string;
 }
 
 export interface SubscribeResult {
@@ -185,22 +188,27 @@ export async function handleSubscribeRequest(
 
   const sendEmail = async (
     to: string,
-    content: EmailContent
+    content: EmailContent,
+    extraHeaders?: Record<string, string>
   ): Promise<boolean> => {
     try {
+      const payloadBody: Record<string, unknown> = {
+        from: fromEmail,
+        to: [to],
+        subject: content.subject,
+        html: content.html,
+        text: content.text,
+      };
+      if (extraHeaders && Object.keys(extraHeaders).length > 0) {
+        payloadBody.headers = extraHeaders;
+      }
       const sendRes = await fetchWithTimeout(
         fetchImpl,
         `${RESEND_API_BASE}/emails`,
         {
           method: "POST",
           headers,
-          body: JSON.stringify({
-            from: fromEmail,
-            to: [to],
-            subject: content.subject,
-            html: content.html,
-            text: content.text,
-          }),
+          body: JSON.stringify(payloadBody),
         }
       );
       return sendRes.ok;
@@ -210,9 +218,22 @@ export async function handleSubscribeRequest(
   };
 
   const sendConfirmationAndNotification = async (): Promise<boolean> => {
+    const signingSecret = config.unsubscribeSecret?.trim() || apiKey;
+    const unsubscribeUrl = await buildUnsubscribeUrl({
+      email,
+      list,
+      secret: signingSecret,
+      publicBaseUrl: config.publicBaseUrl,
+    });
+
     const confirmationContent = isTeams
-      ? buildTeamsWaitlistConfirmationEmail({ includeUpdates })
-      : buildConfirmationEmail();
+      ? buildTeamsWaitlistConfirmationEmail({ includeUpdates, unsubscribeUrl })
+      : buildConfirmationEmail({ unsubscribeUrl });
+
+    const listUnsubscribeHeaders: Record<string, string> = {
+      "List-Unsubscribe": `<${unsubscribeUrl}>`,
+      "List-Unsubscribe-Post": "List-Unsubscribe=One-Click",
+    };
 
     const ownerNotification = notifyEmail
       ? isTeams
@@ -227,7 +248,7 @@ export async function handleSubscribeRequest(
       : null;
 
     const [confirmationSent] = await Promise.all([
-      sendEmail(email, confirmationContent),
+      sendEmail(email, confirmationContent, listUnsubscribeHeaders),
       ownerNotification
         ? sendEmail(notifyEmail!, ownerNotification)
         : Promise.resolve(false),
