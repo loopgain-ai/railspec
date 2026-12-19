@@ -49,6 +49,7 @@ import { GuardrailPanel } from "./components/GuardrailPanel";
 import { ReviewModePanel } from "./components/ReviewModePanel";
 import { SpatialCanvas } from "./components/SpatialCanvas";
 import {
+  AGENT_SETUP_PROMPT,
   isWalkthroughDismissed,
   markWalkthroughDismissed,
   StudioWalkthrough,
@@ -196,6 +197,7 @@ export default function App({
   const [editMode, setEditMode] = useState<"edit" | "bind">("edit");
   const [loading, setLoading] = useState(false);
   const [copied, setCopied] = useState(false);
+  const [agentPromptCopied, setAgentPromptCopied] = useState(false);
   const [savedAt, setSavedAt] = useState<string | null>(initial.restoredAt);
   const [notice, setNotice] = useState<Notice | null>(null);
   const [proxyStatus, setProxyStatus] = useState<{
@@ -1323,15 +1325,21 @@ export default function App({
                 </div>
               )}
               <div className="flex items-center gap-2 shrink-0">
-                {activeDemoTemplate && (
-                  <button
-                    type="button"
-                    onClick={startBlankSpec}
-                    className="text-[11px] px-2.5 py-1 rounded-md border border-emerald-500/40 bg-emerald-950/30 hover:border-emerald-400 text-emerald-200 font-medium transition"
-                  >
-                    + Use for My Own Work
-                  </button>
-                )}
+                <button
+                  type="button"
+                  onClick={() => {
+                    navigator.clipboard?.writeText(AGENT_SETUP_PROMPT).then(() => {
+                      setAgentPromptCopied(true);
+                      window.setTimeout(() => setAgentPromptCopied(false), 2200);
+                    }).catch(() => {});
+                  }}
+                  title={`Copies: "${AGENT_SETUP_PROMPT}"`}
+                  className="text-[11px] px-2.5 py-1 rounded-md border border-emerald-500/40 bg-emerald-950/30 hover:border-emerald-400 text-emerald-200 font-medium transition"
+                >
+                  {agentPromptCopied
+                    ? "✓ Prompt Copied"
+                    : "Copy Agent Setup Prompt"}
+                </button>
                 <button
                   type="button"
                   onClick={startWalkthrough}

@@ -24,6 +24,8 @@ import phase4Screenshot from "../../docs/screenshots/phase4-spatial-canvas.png";
 
 const GITHUB_URL = "https://github.com/loopgain-ai/railspec";
 const NPM_URL = "https://www.npmjs.com/package/railspec";
+const AGENT_SETUP_PROMPT =
+  "Read https://railspec.dev/llms.txt and set up RailSpec for this repository.";
 // CASL: a request for consent must name who is asking and how to reach them.
 // Keep the address working for at least 60 days after each email to the list.
 const SENDER_MAILING_ADDRESS =
@@ -429,7 +431,7 @@ const PHASES: {
   },
 ];
 
-type SetupTabId = "cli" | "antigravity" | "claude" | "codex" | "cursor" | "proxy";
+type SetupTabId = "prompt" | "cli" | "antigravity" | "claude" | "codex" | "cursor" | "proxy";
 
 const SETUP_TABS: {
   id: SetupTabId;
@@ -437,6 +439,13 @@ const SETUP_TABS: {
   subtitle: string;
   commands: string;
 }[] = [
+  {
+    id: "prompt",
+    label: "Agent Prompt",
+    subtitle:
+      "Paste this one-liner into Antigravity, Claude Code, Claude Desktop, Codex, or Cursor — your agent reads railspec.dev/llms.txt, wires up MCP + hooks for its harness, and initializes intent.yaml automatically.",
+    commands: AGENT_SETUP_PROMPT,
+  },
   {
     id: "cli",
     label: "CLI & npm",
@@ -801,7 +810,7 @@ export function LandingPage({ onOpenStudio, onOpenDocs }: LandingPageProps) {
   const [customRule, setCustomRule] = useState<string>("");
   const [outputTab, setOutputTab] = useState<OutputFormat>("yaml");
   const [selectedPresetId, setSelectedPresetId] = useState<string>("batch-over");
-  const [setupTab, setSetupTab] = useState<SetupTabId>("cli");
+  const [setupTab, setSetupTab] = useState<SetupTabId>("prompt");
   const [screenshotTab, setScreenshotTab] = useState<ScreenshotTabId>("p1");
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [announcement, setAnnouncement] = useState<string>("");
@@ -1202,6 +1211,31 @@ export function LandingPage({ onOpenStudio, onOpenDocs }: LandingPageProps) {
                 >
                   <span>Try Interactive Studio</span>
                   <span aria-hidden="true">→</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() =>
+                    copyText(
+                      "hero-agent-prompt",
+                      AGENT_SETUP_PROMPT,
+                      "Agent setup prompt"
+                    )
+                  }
+                  title={`Copies: "${AGENT_SETUP_PROMPT}"`}
+                  className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-emerald-500/45 bg-emerald-500/12 px-5 py-2.5 text-sm font-semibold text-emerald-200 hover:border-emerald-400 hover:bg-emerald-500/20 hover:text-white transition cursor-pointer"
+                >
+                  {copiedKey === "hero-agent-prompt" ? (
+                    <>
+                      <CheckIcon className="w-4 h-4 text-emerald-400" />
+                      <span>Prompt copied — paste in your agent</span>
+                    </>
+                  ) : (
+                    <>
+                      <CopyIcon className="w-4 h-4 text-emerald-400" />
+                      <span>Set up your agent with a prompt</span>
+                    </>
+                  )}
                 </button>
 
                 <a
