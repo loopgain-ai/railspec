@@ -238,7 +238,10 @@ export function GuardrailPanel({
   return (
     <div className="space-y-4">
       {/* Invariant Builder */}
-      <div className="bg-zinc-900 border border-zinc-800 rounded-xl p-4 space-y-3">
+      <div
+        data-tour="guardrail-builder"
+        className="bg-zinc-900 border border-zinc-800 rounded-xl p-4 space-y-3"
+      >
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <span className="text-xs font-medium uppercase tracking-wider text-zinc-400">
@@ -252,6 +255,7 @@ export function GuardrailPanel({
           <div className="flex flex-wrap gap-2">
             {pendingRecommended.length > 0 && (
               <button
+                data-tour="guardrail-accept-btn"
                 type="button"
                 onClick={() => addMultipleInvariants(pendingRecommended)}
                 className="text-xs px-3 py-1.5 rounded bg-emerald-600 hover:bg-emerald-500 font-medium text-white transition"
@@ -526,7 +530,10 @@ export function GuardrailPanel({
       </div>
 
       {/* Live Tool-Call Simulator */}
-      <div className="bg-zinc-900 border border-zinc-800 rounded-xl p-4 space-y-3">
+      <div
+        data-tour="guardrail-simulator"
+        className="bg-zinc-900 border border-zinc-800 rounded-xl p-4 space-y-3"
+      >
         <div className="flex items-center justify-between">
           <span className="text-xs font-medium uppercase tracking-wider text-zinc-400">
             Agent Tool-Call Simulator

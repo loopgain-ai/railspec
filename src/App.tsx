@@ -48,6 +48,11 @@ import { DriftPanel } from "./components/DriftPanel";
 import { GuardrailPanel } from "./components/GuardrailPanel";
 import { ReviewModePanel } from "./components/ReviewModePanel";
 import { SpatialCanvas } from "./components/SpatialCanvas";
+import {
+  isWalkthroughDismissed,
+  markWalkthroughDismissed,
+  StudioWalkthrough,
+} from "./components/StudioWalkthrough";
 
 const TEMPLATES = [
   {
@@ -197,6 +202,13 @@ export default function App({
     configured: boolean;
     model?: string;
   } | null>(null);
+  const [walkthroughActive, setWalkthroughActive] = useState<boolean>(() => {
+    const isMcpApp =
+      typeof __RAILSPEC_MCP_APP__ !== "undefined" && __RAILSPEC_MCP_APP__;
+    if (isMcpApp || initialMode !== "builder") return false;
+    return !isWalkthroughDismissed();
+  });
+  const [modeBannerDismissed, setModeBannerDismissed] = useState(false);
 
   const hydrateFromGraph = useCallback(
     (next: IntentGraph, infoMessage?: string) => {
@@ -517,7 +529,35 @@ export default function App({
       invariants: [],
     });
     setNotice(null);
+    setModeBannerDismissed(false);
     setPhase("p1");
+  }
+
+  function startBlankSpec() {
+    clearStoredGraph();
+    hydrateFromGraph(
+      {
+        version: "0.1",
+        id: "my-feature-spec",
+        intent: { raw: "", schema_context: "" },
+        bindings: [],
+        assertions: [],
+        invariants: [],
+      },
+      'Started a blank spec. Describe your feature in plain English, paste your schema, and download intent.yaml — or run "npx railspec setup" to use RailSpec live inside your coding agent.'
+    );
+    setModeBannerDismissed(false);
+    setPhase("p1");
+  }
+
+  function dismissWalkthrough() {
+    markWalkthroughDismissed();
+    setWalkthroughActive(false);
+  }
+
+  function startWalkthrough() {
+    setStudioMode("builder");
+    setWalkthroughActive(true);
   }
 
   async function handleImportYaml(e: ChangeEvent<HTMLInputElement>) {
@@ -712,6 +752,20 @@ export default function App({
 
   const canDelegateToHost = mcp.isConnected && mcp.canSendMessage;
   const isRealProjectMode = mcp.isConnected || Boolean(mcp.specPath);
+  const activeDemoTemplate = useMemo(
+    () =>
+      TEMPLATES.find(
+        (t) => t.id === specId.trim() || (raw.trim() !== "" && raw.trim() === t.raw.trim())
+      ) ?? null,
+    [specId, raw]
+  );
+
+  // Auto-dismiss standalone walkthrough if host MCP connects
+  useEffect(() => {
+    if (isRealProjectMode && walkthroughActive) {
+      setWalkthroughActive(false);
+    }
+  }, [isRealProjectMode, walkthroughActive]);
 
   return (
     <div className="min-h-screen bg-zinc-950 text-zinc-100 p-6 font-sans">
@@ -869,6 +923,16 @@ export default function App({
                     Locked: {formatWorkspaceLabel(mcp.workspaceRoot)}
                   </span>
                 )}
+              {!isRealProjectMode && (
+                <button
+                  type="button"
+                  onClick={startWalkthrough}
+                  className="text-[10px] font-mono px-2 py-0.5 rounded-full border bg-indigo-500/15 border-indigo-400/40 text-indigo-200 hover:bg-indigo-500/25 hover:border-indigo-400 transition"
+                  title="Start the interactive guided walkthrough of RailSpec Studio"
+                >
+                  ? Walkthrough
+                </button>
+              )}
               {formattedSavedTime && (
                 <span className="text-[10px] font-mono text-zinc-500">
                   {mcp.isConnected ? "Synced" : "Autosaved"} {formattedSavedTime}
@@ -1019,7 +1083,10 @@ export default function App({
                 )}
               </>
             ) : (
-              <>
+              <div
+                data-tour="toolbar-work-modes"
+                className="flex flex-wrap items-center gap-2.5"
+              >
                 <input
                   ref={fileInputRef}
                   type="file"
@@ -1027,29 +1094,73 @@ export default function App({
                   onChange={handleImportYaml}
                   className="hidden"
                 />
-                <button
-                  onClick={() => fileInputRef.current?.click()}
-                  className="text-xs px-3 py-1.5 rounded-md bg-zinc-900 border border-zinc-700 hover:border-indigo-400 text-zinc-200 transition"
-                >
-                  Load intent.yaml
-                </button>
-                <button
-                  onClick={handleDownloadYaml}
-                  className="text-xs px-3 py-1.5 rounded-md bg-indigo-600 hover:bg-indigo-500 text-white font-medium transition"
-                >
-                  Download intent.yaml
-                </button>
-                <span className="h-4 w-px bg-zinc-800 mx-0.5" />
-                {TEMPLATES.map((t) => (
-                  <button
-                    key={t.id}
-                    onClick={() => loadTemplate(t)}
-                    className="text-xs px-3 py-1.5 rounded-md bg-zinc-900 border border-zinc-800 hover:border-zinc-600"
+
+                {/* Group 1: Built-in Offline Demo Examples */}
+                <div className="flex flex-wrap items-center gap-1.5 rounded-lg border border-indigo-500/25 bg-indigo-950/15 px-2 py-1">
+                  <span
+                    className="text-[10px] font-mono uppercase tracking-wider text-indigo-300/90 px-1"
+                    title="Built-in offline examples with pre-configured linting and edge cases"
                   >
-                    {t.name}
+                    Demo Examples
+                  </span>
+                  {TEMPLATES.map((t) => {
+                    const isSelected = activeDemoTemplate?.id === t.id;
+                    return (
+                      <button
+                        key={t.id}
+                        type="button"
+                        onClick={() => loadTemplate(t)}
+                        className={`text-xs px-2.5 py-1 rounded-md border transition ${
+                          isSelected
+                            ? "bg-indigo-600/25 border-indigo-400/60 text-indigo-100 font-medium"
+                            : "bg-zinc-900 border-zinc-800 text-zinc-300 hover:border-indigo-400/50 hover:text-zinc-100"
+                        }`}
+                        title={`Load the "${t.name}" interactive demo`}
+                      >
+                        {t.name}
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {/* Group 2: Your Own Spec */}
+                <div className="flex flex-wrap items-center gap-1.5 rounded-lg border border-emerald-500/25 bg-emerald-950/10 px-2 py-1">
+                  <span
+                    className="text-[10px] font-mono uppercase tracking-wider text-emerald-300/90 px-1"
+                    title="Author, import, or export your own intent.yaml for your repository"
+                  >
+                    Your Own Spec
+                  </span>
+                  <button
+                    type="button"
+                    onClick={startBlankSpec}
+                    className={`text-xs px-2.5 py-1 rounded-md border transition ${
+                      !activeDemoTemplate
+                        ? "bg-emerald-600/25 border-emerald-400/60 text-emerald-100 font-medium"
+                        : "bg-zinc-900 border-zinc-700 text-zinc-200 hover:border-emerald-400"
+                    }`}
+                    title="Start a blank spec for your own feature or repo"
+                  >
+                    + New Spec
                   </button>
-                ))}
-              </>
+                  <button
+                    type="button"
+                    onClick={() => fileInputRef.current?.click()}
+                    className="text-xs px-2.5 py-1 rounded-md bg-zinc-900 border border-zinc-700 hover:border-indigo-400 text-zinc-200 transition"
+                    title="Import an existing intent.yaml file from your computer"
+                  >
+                    Load intent.yaml
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleDownloadYaml}
+                    className="text-xs px-2.5 py-1 rounded-md bg-indigo-600 hover:bg-indigo-500 text-white font-medium transition"
+                    title="Download this spec as an intent.yaml file for your repo"
+                  >
+                    Download intent.yaml
+                  </button>
+                </div>
+              </div>
             )}
           </div>
         </header>
@@ -1167,6 +1278,79 @@ export default function App({
           </div>
         )}
 
+        {!isRealProjectMode &&
+          !modeBannerDismissed &&
+          !walkthroughActive &&
+          studioMode === "builder" && (
+            <div
+              className={`flex flex-wrap items-center justify-between gap-2 rounded-lg border px-3.5 py-2 text-xs ${
+                activeDemoTemplate
+                  ? "border-indigo-500/30 bg-indigo-950/20 text-indigo-100"
+                  : "border-emerald-500/30 bg-emerald-950/15 text-emerald-100"
+              }`}
+            >
+              {activeDemoTemplate ? (
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="font-mono text-[10px] uppercase px-1.5 py-0.5 rounded bg-indigo-500/20 text-indigo-300">
+                    Demo Sandbox
+                  </span>
+                  <span className="text-zinc-300">
+                    Exploring{" "}
+                    <strong className="text-zinc-100">
+                      {activeDemoTemplate.name}
+                    </strong>{" "}
+                    with built-in offline linting &amp; edge cases. Want to use
+                    RailSpec on your own project?
+                  </span>
+                </div>
+              ) : (
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="font-mono text-[10px] uppercase px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300">
+                    Your Own Spec
+                  </span>
+                  <span className="text-zinc-300">
+                    {proxyStatus?.configured
+                      ? "Live LLM proxy active — lint and probe your custom spec directly, then download intent.yaml."
+                      : "Author & download intent.yaml here, or connect your coding agent via "}
+                    {!proxyStatus?.configured && (
+                      <code className="font-mono text-emerald-300">
+                        npx railspec setup
+                      </code>
+                    )}
+                    {!proxyStatus?.configured &&
+                      " for live linting against your real repo schemas (no API key needed)."}
+                  </span>
+                </div>
+              )}
+              <div className="flex items-center gap-2 shrink-0">
+                {activeDemoTemplate && (
+                  <button
+                    type="button"
+                    onClick={startBlankSpec}
+                    className="text-[11px] px-2.5 py-1 rounded-md border border-emerald-500/40 bg-emerald-950/30 hover:border-emerald-400 text-emerald-200 font-medium transition"
+                  >
+                    + Use for My Own Work
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={startWalkthrough}
+                  className="text-[11px] px-2.5 py-1 rounded-md border border-indigo-400/40 bg-indigo-500/15 hover:bg-indigo-500/25 text-indigo-200 font-medium transition"
+                >
+                  Guided Tour
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setModeBannerDismissed(true)}
+                  aria-label="Dismiss mode banner"
+                  className="text-zinc-400 hover:text-zinc-100 px-1 py-0.5 rounded hover:bg-zinc-800/80 transition"
+                >
+                  ✕
+                </button>
+              </div>
+            </div>
+          )}
+
         {notice && (
           <div
             className={`flex items-center justify-between rounded-lg border px-3.5 py-2 text-xs ${
@@ -1248,11 +1432,12 @@ export default function App({
                 },
               ];
 
-              return tabs.map((tab) => {
+              const renderTab = (tab: (typeof tabs)[number]) => {
                 const isActive = phase === tab.id;
                 return (
                   <button
                     key={tab.id}
+                    data-tour={`phase-${tab.id}`}
                     onClick={() => setPhase(tab.id)}
                     className={`text-xs px-3.5 py-2 rounded-lg border font-medium transition inline-flex items-center gap-1.5 ${
                       isActive
@@ -1275,7 +1460,19 @@ export default function App({
                     <span>{tab.label}</span>
                   </button>
                 );
-              });
+              };
+
+              return (
+                <>
+                  {tabs.slice(0, 3).map(renderTab)}
+                  <div
+                    data-tour="phase-p4-p5"
+                    className="inline-flex flex-wrap gap-2"
+                  >
+                    {tabs.slice(3).map(renderTab)}
+                  </div>
+                </>
+              );
             })()}
           </nav>
 
@@ -1321,6 +1518,7 @@ export default function App({
                       )}
                       {!isRealProjectMode && (
                         <button
+                          data-tour="lint-btn"
                           onClick={handleLint}
                           disabled={loading}
                           className="text-xs px-3 py-1 rounded font-medium bg-indigo-600 hover:bg-indigo-500 text-white"
@@ -1333,20 +1531,28 @@ export default function App({
 
                   {editMode === "edit" ? (
                     <textarea
+                      data-tour="intent-editor"
                       value={raw}
                       onChange={(e) => setRaw(e.target.value)}
                       rows={3}
-                      className="w-full bg-zinc-950 border border-zinc-800 rounded-lg p-3 text-base"
+                      placeholder="Describe your feature requirement in plain English (e.g. 'Notify active users when their trial is almost over.')"
+                      className="w-full bg-zinc-950 border border-zinc-800 rounded-lg p-3 text-base placeholder:text-zinc-600"
                     />
                   ) : (
-                    <div className="min-h-[84px] bg-zinc-950 border border-zinc-800 rounded-lg p-3 text-base leading-relaxed">
+                    <div
+                      data-tour="intent-editor"
+                      className="min-h-[84px] bg-zinc-950 border border-zinc-800 rounded-lg p-3 text-base leading-relaxed"
+                    >
                       {renderAnnotatedText()}
                     </div>
                   )}
                 </div>
 
                 {activeIssue && (
-                  <div className="bg-zinc-900 border border-amber-500/40 rounded-xl p-4 space-y-3">
+                  <div
+                    data-tour="resolve-issue-card"
+                    className="bg-zinc-900 border border-amber-500/40 rounded-xl p-4 space-y-3"
+                  >
                     <div className="flex justify-between">
                       <div>
                         <span className="text-sm font-semibold text-amber-300">
@@ -1506,7 +1712,8 @@ export default function App({
                     value={schemaContext}
                     onChange={(e) => setSchemaContext(e.target.value)}
                     rows={5}
-                    className="w-full bg-zinc-950 border border-zinc-800 rounded-lg p-3 font-mono text-xs text-zinc-300"
+                    placeholder="Paste relevant SQL tables, TypeScript interfaces, or API schemas here so terms can be bound to real fields..."
+                    className="w-full bg-zinc-950 border border-zinc-800 rounded-lg p-3 font-mono text-xs text-zinc-300 placeholder:text-zinc-600"
                   />
                 </div>
               </>
@@ -1622,7 +1829,10 @@ export default function App({
           </div>
 
           {/* Right: Live Shared IR & Compilers */}
-          <div className="lg:col-span-5 bg-zinc-900 border border-zinc-800 rounded-xl p-4 flex flex-col">
+          <div
+            data-tour="output-pane"
+            className="lg:col-span-5 bg-zinc-900 border border-zinc-800 rounded-xl p-4 flex flex-col"
+          >
             <div className="flex items-center justify-between gap-2 mb-3">
               <div className="flex gap-1 bg-zinc-950 p-1 rounded-lg border border-zinc-800">
                 {(["yaml", "markdown", "vitest", "pytest"] as OutputTab[]).map((tab) => (
@@ -1673,6 +1883,32 @@ export default function App({
           </>
         )}
       </div>
+
+      {!isRealProjectMode && (
+        <StudioWalkthrough
+          active={walkthroughActive && studioMode === "builder"}
+          state={{
+            phase,
+            editMode,
+            issueCount: issues.length,
+            hasActiveIssue: Boolean(activeIssue),
+            bindingCount: bindings.length,
+            assertionCount: assertions.length,
+            invariantCount: invariants.length,
+            isDemoTemplate: Boolean(activeDemoTemplate),
+            proxyConfigured: Boolean(proxyStatus?.configured),
+          }}
+          onDismiss={dismissWalkthrough}
+          onGoToPhase={setPhase}
+          onTriggerLint={() => void handleLint()}
+          onEnsureDemoLoaded={() => {
+            if (!activeDemoTemplate) {
+              loadTemplate(TEMPLATES[0]);
+            }
+          }}
+          onStartBlankSpec={startBlankSpec}
+        />
+      )}
     </div>
   );
 }
