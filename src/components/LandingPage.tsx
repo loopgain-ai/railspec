@@ -18,6 +18,7 @@ import { GuardrailEngine, type Invariant } from "../runtime/guardrail";
 import { type StudioPhase } from "../mcp/useMcpAppBridge";
 import { type DocSectionId } from "./docsMeta";
 import { TeamsWaitlistModal } from "./TeamsWaitlistModal";
+import { useHashScroll } from "../hooks/useHashScroll";
 import { version as PACKAGE_VERSION } from "../../package.json";
 import phase1Screenshot from "../../docs/screenshots/phase1-typed-nl.png";
 import phase3Screenshot from "../../docs/screenshots/phase3-guardrails.png";
@@ -818,6 +819,8 @@ export function LandingPage({ onOpenStudio, onOpenDocs }: LandingPageProps) {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [teamsModalOpen, setTeamsModalOpen] = useState(false);
   const copyTimerRef = useRef<number | null>(null);
+
+  useHashScroll();
 
   const activeDemo = useMemo(
     () => DEMO_SPECS.find((s) => s.id === demoSpecId) ?? DEMO_SPECS[0],
