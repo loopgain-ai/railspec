@@ -2,7 +2,7 @@
   "name": "railspec",
   "mcpName": "io.github.loopgain-ai/railspec",
   "version": "0.1.5",
-  "description": "RailSpec turns AGENTS.md rules into a contract coding agents can't skip: tests, MCP guardrails and drift checks from one intent.yaml.",
+  "description": "RailSpec makes your intentions executable: feature specs, tests, MCP guardrails and drift checks for coding agents from one intent.yaml.",
   "author": "LoopGain Technologies Inc.",
   "license": "Apache-2.0",
   "publishConfig": {

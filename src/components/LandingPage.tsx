@@ -1196,10 +1196,8 @@ export function LandingPage({ onOpenStudio, onOpenDocs }: LandingPageProps) {
               </h1>
 
               <p className="mx-auto mt-6 max-w-2xl text-base leading-relaxed text-zinc-400 sm:text-lg">
-                Your AGENTS.md rules are suggestions an agent can forget.{" "}
-                <strong className="font-medium text-zinc-200">
-                  RailSpec turns them into a contract it can&apos;t.
-                </strong>{" "}
+                Turn plain English into tests, guardrails and drift checks your
+                coding agent can&apos;t skip, for one feature or a whole repo.{" "}
                 Describe a feature in plain English, and your coding agent maps the fuzzy words to your real schema and works out the edge cases with you in one diffable{" "}
                 <code className="rounded bg-zinc-900 px-1.5 py-0.5 font-mono text-sm text-indigo-300 border border-zinc-800">
                   intent.yaml
@@ -2447,91 +2445,101 @@ export function LandingPage({ onOpenStudio, onOpenDocs }: LandingPageProps) {
 
       {/* Footer */}
       <footer className="border-t border-zinc-800/80 bg-zinc-950 py-10">
-        <div className="mx-auto flex max-w-7xl flex-col items-center justify-between gap-4 px-4 text-xs text-zinc-500 sm:flex-row sm:px-6 lg:px-8">
-          <div className="flex items-center gap-2.5">
-            <RailSpecLogo className="w-5 h-5" />
-            <span>
-              Apache-2.0 License · Copyright 2026{" "}
-              <strong className="font-medium text-zinc-300">
-                LoopGain Technologies Inc.
-              </strong>
-            </span>
-          </div>
+        <div className="mx-auto flex max-w-7xl flex-col items-center gap-4 px-4 text-xs text-zinc-500 sm:px-6 lg:px-8">
+          <div className="flex w-full flex-col items-center justify-between gap-4 sm:flex-row sm:items-start">
+            <div className="flex max-w-xl flex-col items-start gap-2">
+              <div className="flex items-center gap-2.5">
+                <RailSpecLogo className="w-5 h-5" />
+                <span>
+                  Apache-2.0 License · Copyright 2026{" "}
+                  <strong className="font-medium text-zinc-300">
+                    LoopGain Technologies Inc.
+                  </strong>
+                </span>
+              </div>
+              <p className="text-left leading-relaxed text-zinc-500">
+                Antigravity, Claude, Codex, Cursor, Grok, GitHub and Slack are
+                trademarks of their respective owners. Mentioning them describes
+                compatibility only; RailSpec is not affiliated with or endorsed
+                by them.
+              </p>
+            </div>
 
-          <nav aria-label="Footer">
-            <ul className="flex flex-wrap items-center gap-5 text-zinc-400">
-              <li>
-                <a
-                  href="/docs"
-                  onClick={(e) => {
-                    e.preventDefault();
-                    onOpenDocs("overview");
-                  }}
-                  className="hover:text-zinc-200 transition"
-                >
-                  Docs
-                </a>
-              </li>
-              <li>
-                <a
-                  href={GITHUB_URL}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="hover:text-zinc-200 transition"
-                >
-                  GitHub
-                </a>
-              </li>
-              <li>
-                <a
-                  href={NPM_URL}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="hover:text-zinc-200 transition"
-                >
-                  npm
-                </a>
-              </li>
-              <li>
-                <a
-                  href={`${GITHUB_URL}/issues`}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="hover:text-zinc-200 transition"
-                >
-                  Issues
-                </a>
-              </li>
-              <li>
-                <a
-                  href={`${GITHUB_URL}/blob/main/CONTRIBUTING.md`}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="hover:text-zinc-200 transition"
-                >
-                  Contributing
-                </a>
-              </li>
-              <li>
-                <a
-                  href={`${GITHUB_URL}/blob/main/LICENSE`}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="hover:text-zinc-200 transition"
-                >
-                  License
-                </a>
-              </li>
-              <li>
-                <a
-                  href="/llms.txt"
-                  className="font-mono hover:text-zinc-200 transition"
-                >
-                  llms.txt
-                </a>
-              </li>
-            </ul>
-          </nav>
+            <nav aria-label="Footer">
+              <ul className="flex flex-wrap items-center gap-5 text-zinc-400">
+                <li>
+                  <a
+                    href="/docs"
+                    onClick={(e) => {
+                      e.preventDefault();
+                      onOpenDocs("overview");
+                    }}
+                    className="hover:text-zinc-200 transition"
+                  >
+                    Docs
+                  </a>
+                </li>
+                <li>
+                  <a
+                    href={GITHUB_URL}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="hover:text-zinc-200 transition"
+                  >
+                    GitHub
+                  </a>
+                </li>
+                <li>
+                  <a
+                    href={NPM_URL}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="hover:text-zinc-200 transition"
+                  >
+                    npm
+                  </a>
+                </li>
+                <li>
+                  <a
+                    href={`${GITHUB_URL}/issues`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="hover:text-zinc-200 transition"
+                  >
+                    Issues
+                  </a>
+                </li>
+                <li>
+                  <a
+                    href={`${GITHUB_URL}/blob/main/CONTRIBUTING.md`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="hover:text-zinc-200 transition"
+                  >
+                    Contributing
+                  </a>
+                </li>
+                <li>
+                  <a
+                    href={`${GITHUB_URL}/blob/main/LICENSE`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="hover:text-zinc-200 transition"
+                  >
+                    License
+                  </a>
+                </li>
+                <li>
+                  <a
+                    href="/llms.txt"
+                    className="font-mono hover:text-zinc-200 transition"
+                  >
+                    llms.txt
+                  </a>
+                </li>
+              </ul>
+            </nav>
+          </div>
         </div>
       </footer>
 

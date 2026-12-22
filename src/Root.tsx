@@ -82,7 +82,7 @@ export function Root() {
     if (canonical) canonical.href = "https://railspec.dev/";
     if (description) {
       description.content =
-        "RailSpec — Executable Intent Studio & deterministic MCP guardrails. Turn AGENTS.md rules into contracts coding agents can't skip: tests, guardrails & CI drift.";
+        "RailSpec: Executable Intent Studio and deterministic MCP guardrails. Makes your intentions executable: tests, guardrails and CI drift.";
     }
   }, [route.view, route.docSection]);
 
