@@ -493,8 +493,8 @@ npx railspec setup claude-desktop --install`,
     id: "codex",
     label: "OpenAI Codex",
     subtitle: "Portable Agent Skill (.agents/skills/railspec/), AGENTS.md instructions, and MCP server config.",
-    commands: `# Print or wire OpenAI Codex MCP config & skill setup
-npx railspec setup codex`,
+    commands: `# One-line per-project Codex MCP config & skill setup
+npx railspec setup codex --install /path/to/your/repo`,
   },
   {
     id: "cursor",

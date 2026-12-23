@@ -6,7 +6,7 @@ external `LLM_API_KEY` required).
 
 ## Setup
 1. Install into a repo in one command (writes `.codex/config.toml` with
-   `npx -y railspec-mcp` and copies `.agents/skills/railspec/`):
+   `npx -y railspec mcp` and copies `.agents/skills/railspec/`):
    ```bash
    npx railspec setup codex --install /path/to/your/repo
    ```
@@ -33,7 +33,7 @@ external `LLM_API_KEY` required).
    [mcp_servers.guarded_db]
    command = "npx"
    args = [
-     "-y", "railspec-mcp",
+     "-y", "railspec", "mcp",
      "--spec", "./intent.yaml",
      "--", "npx", "-y", "@modelcontextprotocol/server-postgres"
    ]

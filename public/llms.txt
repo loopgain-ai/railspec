@@ -13,7 +13,7 @@ If the user asked you to set up RailSpec for their repository, follow these step
    - **Antigravity**: `npx railspec setup antigravity --install ~/.gemini/config/plugins/railspec`
    - **Claude Code (per-repo)**: `npx railspec setup claude --install .`
    - **Claude Desktop (global)**: `npx railspec setup claude-desktop --install`
-   - **OpenAI Codex**: `npx railspec setup codex`
+   - **OpenAI Codex (per-repo)**: `npx railspec setup codex --install .`
    - **Cursor / Grok Build (per-repo)**: `npx railspec setup cursor --install .`
 3. **Initialize a repo-level `intent.yaml`** (if `./intent.yaml` does not already exist):
    - Run `npx railspec init` (or create `./intent.yaml` using the `intent_write` MCP tool).
@@ -44,7 +44,7 @@ If the user asked you to set up RailSpec for their repository, follow these step
 
 - **Antigravity**: `npx railspec setup antigravity --install ~/.gemini/config/plugins/railspec`
 - **Claude Code & Claude Desktop**: `npx railspec setup claude --install /path/to/repo` and `npx railspec setup claude-desktop --install`
-- **OpenAI Codex**: `npx railspec setup codex`
+- **OpenAI Codex**: `npx railspec setup codex --install /path/to/repo`
 - **Cursor**: `npx railspec setup cursor --install /path/to/repo`
 - **Any MCP Server (Guardrail Proxy)**: `npx railspec mcp --spec ./intent.yaml -- <upstream-mcp-cmd> [args...]`
 

@@ -392,7 +392,7 @@ test("`railspec setup` installs valid absolute-node configs for Cursor, Codex, C
     const desktopJson = JSON.parse(readFileSync(desktopConfig, "utf8"));
     assert.equal(desktopJson.mcpServers.railspec.command, process.execPath);
 
-    // Published npm mode (`--published`) must emit `npx -y railspec-mcp` and `npx -y railspec hook`
+    // Published npm mode (`--published`) must emit `npx -y railspec mcp` and `npx -y railspec hook`
     const pubWs = mkdtempSync(join(tmpdir(), "railspec-setup-pub-"));
     try {
       const pubCursor = spawnSync(
@@ -405,7 +405,7 @@ test("`railspec setup` installs valid absolute-node configs for Cursor, Codex, C
         readFileSync(join(pubWs, ".cursor", "mcp.json"), "utf8")
       );
       assert.ok(pubCursorMcp.mcpServers.railspec.command.endsWith("npx") || pubCursorMcp.mcpServers.railspec.command.endsWith("npx.cmd"));
-      assert.deepEqual(pubCursorMcp.mcpServers.railspec.args, ["-y", "railspec-mcp"]);
+      assert.deepEqual(pubCursorMcp.mcpServers.railspec.args, ["-y", "railspec", "mcp"]);
 
       // `grok` installs native `.grok/config.toml` (Grok Build TUI) + `.cursor/mcp.json` (IDE)
       const grokWs = mkdtempSync(join(tmpdir(), "railspec-setup-grok-"));
@@ -421,14 +421,36 @@ test("`railspec setup` installs valid absolute-node configs for Cursor, Codex, C
           "utf8"
         );
         assert.ok(grokToml.includes("[mcp_servers.railspec]"));
-        assert.ok(grokToml.includes('"-y", "railspec-mcp"'));
+        assert.ok(grokToml.includes('"-y", "railspec", "mcp"'));
         const grokMcp = JSON.parse(
           readFileSync(join(grokWs, ".cursor", "mcp.json"), "utf8")
         );
-        assert.deepEqual(grokMcp.mcpServers.railspec.args, ["-y", "railspec-mcp"]);
+        assert.deepEqual(grokMcp.mcpServers.railspec.args, ["-y", "railspec", "mcp"]);
       } finally {
         rmSync(grokWs, { recursive: true, force: true });
       }
+
+      const pubCodex = spawnSync(
+        process.execPath,
+        [CLI_BIN, "setup", "codex", "--published", "--install", pubWs],
+        { encoding: "utf8" }
+      );
+      assert.equal(pubCodex.status, 0, pubCodex.stderr);
+      const pubCodexToml = readFileSync(
+        join(pubWs, ".codex", "config.toml"),
+        "utf8"
+      );
+      assert.ok(pubCodexToml.includes('"-y", "railspec", "mcp"'));
+
+      const pubDesktopConfig = join(pubWs, "claude_desktop_config.json");
+      const pubDesktop = spawnSync(
+        process.execPath,
+        [CLI_BIN, "setup", "claude-desktop", "--published", "--install", pubDesktopConfig],
+        { encoding: "utf8" }
+      );
+      assert.equal(pubDesktop.status, 0, pubDesktop.stderr);
+      const pubDesktopJson = JSON.parse(readFileSync(pubDesktopConfig, "utf8"));
+      assert.deepEqual(pubDesktopJson.mcpServers.railspec.args, ["-y", "railspec", "mcp"]);
 
       const pubClaude = spawnSync(
         process.execPath,
@@ -436,6 +458,10 @@ test("`railspec setup` installs valid absolute-node configs for Cursor, Codex, C
         { encoding: "utf8" }
       );
       assert.equal(pubClaude.status, 0, pubClaude.stderr);
+      const pubClaudeMcp = JSON.parse(
+        readFileSync(join(pubWs, ".mcp.json"), "utf8")
+      );
+      assert.deepEqual(pubClaudeMcp.mcpServers.railspec.args, ["-y", "railspec", "mcp"]);
       const pubClaudeSettings = JSON.parse(
         readFileSync(join(pubWs, ".claude", "settings.json"), "utf8")
       );
@@ -445,23 +471,29 @@ test("`railspec setup` installs valid absolute-node configs for Cursor, Codex, C
         )
       );
 
-      // Static marketplace & integration templates must use published `npx -y railspec-mcp`
+      // Static marketplace & integration templates must use published `npx -y railspec mcp`
       const rootMcp = JSON.parse(readFileSync(join(ROOT, ".mcp.json"), "utf8"));
       assert.equal(rootMcp.mcpServers.railspec.command, "npx");
-      assert.deepEqual(rootMcp.mcpServers.railspec.args, ["-y", "railspec-mcp"]);
+      assert.deepEqual(rootMcp.mcpServers.railspec.args, ["-y", "railspec", "mcp"]);
+
+      const claudePluginMcp = JSON.parse(
+        readFileSync(join(ROOT, "integrations", "claude-code", ".mcp.json"), "utf8")
+      );
+      assert.equal(claudePluginMcp.mcpServers.railspec.command, "npx");
+      assert.deepEqual(claudePluginMcp.mcpServers.railspec.args, ["-y", "railspec", "mcp"]);
 
       const cursorTpl = JSON.parse(
         readFileSync(join(ROOT, "integrations", "cursor", "mcp.json"), "utf8")
       );
       assert.equal(cursorTpl.mcpServers.railspec.command, "npx");
-      assert.deepEqual(cursorTpl.mcpServers.railspec.args, ["-y", "railspec-mcp"]);
+      assert.deepEqual(cursorTpl.mcpServers.railspec.args, ["-y", "railspec", "mcp"]);
 
       const codexTpl = readFileSync(
         join(ROOT, "integrations", "codex", "config.toml"),
         "utf8"
       );
       assert.ok(codexTpl.includes('command = "npx"'));
-      assert.ok(codexTpl.includes('args = ["-y", "railspec-mcp"]'));
+      assert.ok(codexTpl.includes('args = ["-y", "railspec", "mcp"]'));
 
       // Marketplace manifests
       const claudeMarketplace = JSON.parse(

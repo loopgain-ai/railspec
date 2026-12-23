@@ -1,7 +1,7 @@
 {
   "name": "railspec",
   "displayName": "RailSpec",
-  "version": "0.1.5",
+  "version": "0.1.6",
   "description": "Executable Intent Studio and deterministic MCP guardrails. RailSpec makes your intentions executable: schema bindings, edge-case tests, runtime guardrails, and CI drift checks in one intent.yaml.",
   "author": {
     "name": "LoopGain Technologies Inc.",
