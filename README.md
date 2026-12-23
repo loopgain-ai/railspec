@@ -9,7 +9,7 @@
 [![npm](https://img.shields.io/npm/v/railspec.svg)](https://www.npmjs.com/package/railspec)
 [![Node](https://img.shields.io/badge/node-%3E%3D20-brightgreen.svg)](package.json)
 
-**Your AGENTS.md rules are suggestions an agent can forget. RailSpec turns them into a contract it can't.**
+**RailSpec makes your intentions executable.** Turn feature specs and repo-wide rules into tests, guardrails and drift checks your coding agent can't skip.
 
 **Website:** [railspec.dev](https://railspec.dev) · **Docs:** [railspec.dev/docs](https://railspec.dev/docs) · **Interactive Studio (no sign-in required):** [railspec.dev/studio](https://railspec.dev/studio)
 
@@ -251,3 +251,5 @@ RailSpec works out of the box as a zero-install live demo in **Offline Demo Mode
 Licensed under the [Apache License, Version 2.0](LICENSE) · Copyright 2026 **LoopGain Technologies Inc.**
 
 See [NOTICE](NOTICE) and [CONTRIBUTING.md](CONTRIBUTING.md). The Apache 2.0 license applies to the source code and does not grant rights to the **RailSpec** or **LoopGain** trademarks or logos.
+
+Antigravity, Claude, Codex, Cursor, Grok, GitHub and Slack are trademarks of their respective owners. Mentioning them describes compatibility only; RailSpec is not affiliated with or endorsed by them.

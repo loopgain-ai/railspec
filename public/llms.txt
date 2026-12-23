@@ -1,6 +1,6 @@
 # RailSpec
 
-> Executable Intent Studio & deterministic MCP guardrails (Apache-2.0) — turn AGENTS.md rules into contracts coding agents can't skip, backed by one `intent.yaml`.
+> Executable Intent Studio and deterministic MCP guardrails (Apache-2.0). RailSpec makes your intentions executable: tests, guardrails and CI drift checks, backed by one `intent.yaml`.
 
 Describe a feature in plain English, and your coding agent maps fuzzy phrases to your real schema and works out edge cases with you in one diffable `intent.yaml`. RailSpec compiles locked edge cases into Vitest or pytest suites, blocks rule-breaking tool calls deterministically (no `eval`, no LLM in the loop), and flags spec-to-code drift in CI.
 
