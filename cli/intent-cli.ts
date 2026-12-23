@@ -728,7 +728,7 @@ function runSetup(
   const usePublishedNpm = forcePublished || isPublishedPackageInstall(pkgRoot);
   const npxBin = resolveNpxBinary(nodeBin);
   const mcpCommand = usePublishedNpm ? npxBin : nodeBin;
-  const mcpArgs = usePublishedNpm ? ["-y", "railspec-mcp"] : [mcpBin];
+  const mcpArgs = usePublishedNpm ? ["-y", "railspec", "mcp"] : [mcpBin];
   const claudeHookCommand = usePublishedNpm
     ? `"${npxBin}" -y railspec hook --format claude`
     : `"${nodeBin}" "${cliBin}" hook --format claude`;

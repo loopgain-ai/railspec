@@ -3,7 +3,7 @@
   "name": "io.github.loopgain-ai/railspec",
   "title": "RailSpec",
   "description": "Turn AGENTS.md rules into contracts coding agents can't skip: tests, MCP guardrails and CI drift.",
-  "version": "0.1.5",
+  "version": "0.1.6",
   "websiteUrl": "https://railspec.dev",
   "repository": {
     "url": "https://github.com/loopgain-ai/railspec",
@@ -14,7 +14,7 @@
       "registryType": "npm",
       "registryBaseUrl": "https://registry.npmjs.org",
       "identifier": "railspec",
-      "version": "0.1.5",
+      "version": "0.1.6",
       "runtimeHint": "npx",
       "packageArguments": [
         {

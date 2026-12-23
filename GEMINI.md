@@ -91,7 +91,7 @@ Inside Antigravity, Claude Code, Codex, and Cursor, the host coding agent suppli
   ```
 - **OpenAI Codex** (`.agents/skills/railspec/`, `AGENTS.md`, `integrations/codex/config.toml`):
   ```bash
-  npm run railspec -- setup codex
+  npm run railspec -- setup codex --install /path/to/your/repo
   ```
 - **Cursor** (`.cursor/mcp.json`, `.cursor/rules/railspec.mdc`):
   ```bash
