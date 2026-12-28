@@ -1,7 +1,7 @@
 import {
   handleSubscribeRequest,
   type SubscribeConfig,
-} from "../server/subscribe";
+} from "./subscribe";
 
 export const MAX_BODY_BYTES = 4 * 1024;
 const RATE_LIMIT_WINDOW_MS = 60_000;
@@ -68,7 +68,7 @@ export function resetSubscribeRateLimitForTests(): void {
 
 /**
  * Standard Fetch API handler for POST /api/subscribe on Cloudflare Pages
- * Functions, Cloudflare Workers, or Vercel Functions.
+ * Functions or Cloudflare Workers.
  */
 export async function handleFetch(
   request: Request,
@@ -131,12 +131,6 @@ export async function handleFetch(
   return jsonResponse(result.body, result.status);
 }
 
-// Vercel Functions Web Standard handler
-export function POST(request: Request): Promise<Response> {
-  return handleFetch(request);
-}
-
-// Cloudflare Workers default export
 export default {
   fetch: handleFetch,
 };

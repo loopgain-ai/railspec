@@ -24,7 +24,6 @@ LICENSE                            # Apache 2.0 license (LoopGain Technologies I
 NOTICE                             # Apache 2.0 attribution notice
 CONTRIBUTING.md                    # Contribution guide, CLA & trademark notice
 AGENTS.md                          # Cross-agent workspace instructions
-vercel.json                        # Vercel Functions & SPA rewrite config
 vite.config.ts                     # Web Studio Vite config + /api/llm dev middleware
 vite.mcp-app.config.ts             # Single-file MCP App HTML bundle config
 scripts/
@@ -52,9 +51,8 @@ src/
     ├── SpatialCanvas.tsx          # Phase 4 Bidirectional Node Canvas (with drift highlights)
     └── DriftPanel.tsx             # Phase 5 Contract Drift Verification UI
 server/
-└── llm-proxy.ts                   # Server-side LLM proxy handler (keeps LLM_API_KEY off browser)
-api/
-└── llm.ts                         # Vercel Functions (GET/POST) & Cloudflare Workers Fetch adapter
+├── llm-proxy.ts                   # Server-side LLM proxy handler (keeps LLM_API_KEY off browser)
+└── llm-fetch.ts                   # Fetch adapter used by Cloudflare Pages Functions
 functions/
 └── api/llm/[[path]].ts            # Cloudflare Pages Functions catch-all adapter
 mcp/
@@ -101,7 +99,7 @@ Inside Antigravity, Claude Code, Codex, and Cursor, the host coding agent suppli
 ## Running Locally
 - `npm run dev` — boots immediately in **Offline Demo Mode** with `localStorage` autosave, live drift detection, and `intent.yaml` import/export.
 - **Optional Standalone Web Live LLM Mode:** Copy `.env.example` to `.env` and set `LLM_API_KEY` (stays strictly server-side behind `/api/llm`; not needed when using RailSpec inside AI coding agents).
-- `npm test` — runs end-to-end tests across YAML I/O, structural drift detection & auto-fix, server-side LLM proxy + Vercel/Cloudflare adapters, full-phase MCP server + MCP App resource, upstream MCP proxy, and Antigravity/Claude Code `PreToolUse` hooks.
+- `npm test` — runs end-to-end tests across YAML I/O, structural drift detection & auto-fix, server-side LLM proxy + Cloudflare Pages adapters, full-phase MCP server + MCP App resource, upstream MCP proxy, and Antigravity/Claude Code `PreToolUse` hooks.
 
 ## Releases & Subscriber Updates
 - **Version sync across every release (`vX.Y.Z`):** Always bump `package.json`, `package-lock.json`, `server.json` (keeping `description` <= 100 chars), `.claude-plugin/plugin.json`, `.claude-plugin/marketplace.json`, `integrations/claude-code/.claude-plugin/plugin.json`, `.cursor-plugin/plugin.json`, and `mcp/guardrail-server.ts` (`SERVER_INFO.version`) together; push + tag `vX.Y.Z`, trigger `release.yml` (publishes to npm + Official MCP Registry via GitHub OIDC), and run `npm run sync:antigravity`.

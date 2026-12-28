@@ -2,7 +2,7 @@ import {
   getLlmProxyStatus,
   handleLlmProxyRequest,
   type LlmProxyConfig,
-} from "../server/llm-proxy";
+} from "./llm-proxy";
 
 export const MAX_BODY_BYTES = 128 * 1024;
 const RATE_LIMIT_WINDOW_MS = 60_000;
@@ -71,7 +71,7 @@ function checkRateLimit(clientKey: string, now = Date.now()): boolean {
 
 /**
  * Standard Fetch API handler for deploying the server-side LLM proxy
- * on Cloudflare Workers/Pages, Vercel Functions, or Deno Deploy.
+ * on Cloudflare Pages Functions or Cloudflare Workers.
  *
  * Keeps LLM_API_KEY strictly on the server so it is never bundled into client JS.
  */
@@ -146,16 +146,6 @@ export async function handleFetch(
   return jsonResponse(result.body, result.status);
 }
 
-// Vercel Functions Web Standard handlers
-export function GET(request: Request): Promise<Response> {
-  return handleFetch(request);
-}
-
-export function POST(request: Request): Promise<Response> {
-  return handleFetch(request);
-}
-
-// Cloudflare Workers default export
 export default {
   fetch: handleFetch,
 };

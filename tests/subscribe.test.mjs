@@ -151,9 +151,9 @@ test("subscribe handler adds existing Resend contact to segment on duplicate 409
   assert.equal(calls[1].method, "POST");
 });
 
-test("api/subscribe Fetch adapter enforces method, body size, security headers, and rate limit", async () => {
+test("subscribe Fetch adapter enforces method, body size, security headers, and rate limit", async () => {
   const { handleFetch, resetSubscribeRateLimitForTests } = await loadTsModule(
-    "api/subscribe.ts"
+    "server/subscribe-fetch.ts"
   );
   resetSubscribeRateLimitForTests();
 
@@ -316,9 +316,9 @@ test("subscribe handler sends owner notification when notifyEmail is configured 
   assert.equal(partialRes.status, 200);
   assert.match(String(partialRes.body.message), /confirmation email/i);
 
-  // api/subscribe Fetch adapter forwards RESEND_NOTIFY_EMAIL
+  // subscribe Fetch adapter forwards RESEND_NOTIFY_EMAIL
   const { handleFetch, resetSubscribeRateLimitForTests } = await loadTsModule(
-    "api/subscribe.ts"
+    "server/subscribe-fetch.ts"
   );
   resetSubscribeRateLimitForTests();
   const adapterCalls = [];
@@ -488,9 +488,9 @@ test("subscribe handler supports Teams Early Access segment, optional metadata, 
     )
   );
 
-  // api/subscribe Fetch adapter forwards RESEND_TEAMS_SEGMENT_ID
+  // subscribe Fetch adapter forwards RESEND_TEAMS_SEGMENT_ID
   const { handleFetch, resetSubscribeRateLimitForTests } = await loadTsModule(
-    "api/subscribe.ts"
+    "server/subscribe-fetch.ts"
   );
   resetSubscribeRateLimitForTests();
   const apiCalls = [];
@@ -519,7 +519,7 @@ test("subscribe handler supports Teams Early Access segment, optional metadata, 
 
 test("confirmation emails include signed unsubscribe link + RFC 8058 headers and /api/unsubscribe handles GET/POST", async () => {
   const { handleSubscribeRequest } = await loadTsModule("server/subscribe.ts");
-  const { handleUnsubscribeFetch } = await loadTsModule("api/unsubscribe.ts");
+  const { handleUnsubscribeFetch } = await loadTsModule("server/unsubscribe-fetch.ts");
   const { onRequest } = await loadTsModule("functions/api/unsubscribe.ts");
 
   const sentCalls = [];

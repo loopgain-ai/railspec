@@ -215,10 +215,9 @@ Only needed if you want arbitrary-prompt linting directly in the standalone web 
 
 ## Deploying a Live Demo
 
-**[railspec.dev](https://railspec.dev)** is hosted in production on **Cloudflare Pages**. RailSpec works out of the box as a zero-install live demo in **Offline Demo Mode** (and optionally supports live LLM calls if you configure `LLM_API_KEY` as a server-side secret):
+**[railspec.dev](https://railspec.dev)** is hosted in production on **Cloudflare Pages**. RailSpec works out of the box as a zero-install live demo in **Offline Demo Mode** (and optionally supports live LLM calls if you configure `LLM_API_KEY` as a server-side secret).
 
-* **Cloudflare Pages (canonical production host for `railspec.dev`):** Connect the repo with build command `npm run build` and output directory `dist`. [`functions/api/llm/[[path]].ts`](functions/api/llm/%5B%5Bpath%5D%5D.ts) serves `/api/llm` and `/api/llm/status`.
-* **Vercel (optional self-hosting template):** [`vercel.json`](vercel.json) and the [`api/`](api/) handlers remain in the repo so you can self-host on Vercel. Connect the repo with build command `npm run build` and output directory `dist`. [`api/llm.ts`](api/llm.ts) (`GET`/`POST` Web handlers reading `process.env.LLM_API_KEY`) serves `/api/llm` and `/api/llm/status`.
+Connect the repo with build command `npm run build` and output directory `dist`. [`functions/api/llm/[[path]].ts`](functions/api/llm/%5B%5Bpath%5D%5D.ts) serves `/api/llm` and `/api/llm/status`.
 
 ---
 
@@ -227,10 +226,10 @@ Only needed if you want arbitrary-prompt linting directly in the standalone web 
 | Command | Description |
 | --- | --- |
 | `npm run dev` | Start the RailSpec web Studio in dev mode |
-| `npm run build` | Typecheck (`src`, `server`, `api`, `functions`, `mcp`, `cli`), build web Studio, MCP App UI, CLI, and MCP server |
+| `npm run build` | Typecheck (`src`, `server`, `functions`, `mcp`, `cli`), build web Studio, MCP App UI, CLI, and MCP server |
 | `npm run preview` | Preview the production web build locally |
 | `npm run railspec -- --help` | Run the RailSpec CLI (`init`, `validate`, `compile`, `drift`, `guard`, `hook`, `mcp`, `setup`) |
-| `npm test` | Run end-to-end tests (YAML IR, drift detection, LLM proxy + Vercel/Cloudflare adapter, MCP server & proxy, `PreToolUse` hooks) |
+| `npm test` | Run end-to-end tests (YAML IR, drift detection, LLM proxy + Cloudflare Pages adapter, MCP server & proxy, `PreToolUse` hooks) |
 
 ## FAQ
 

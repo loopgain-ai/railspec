@@ -139,11 +139,11 @@ test("Tier 1 drift engine detects offset (edge-04), schema, invariant, layout, a
   assert.ok(!afterFix.findings.some((f) => f.id.startsWith("layout-orphan-")));
 });
 
-test("server-side LLM proxy and Vercel/Cloudflare Fetch adapter work with env and process.env fallback", async () => {
+test("server-side LLM proxy and Cloudflare Fetch adapter work with env and process.env fallback", async () => {
   const { handleLlmProxyRequest, getLlmProxyStatus } = await loadTsModule(
     "server/llm-proxy.ts"
   );
-  const { GET, POST, handleFetch } = await loadTsModule("api/llm.ts");
+  const { handleFetch } = await loadTsModule("server/llm-fetch.ts");
   const { onRequest } = await loadTsModule("functions/api/llm/[[path]].ts");
 
   assert.deepEqual(getLlmProxyStatus({}), {
@@ -151,12 +151,12 @@ test("server-side LLM proxy and Vercel/Cloudflare Fetch adapter work with env an
     model: "gpt-4o-mini",
   });
 
-  // Vercel GET rewrite `/api/llm?action=status` reads process.env fallback
+  // GET `/api/llm/status` reads process.env fallback
   const prevKey = process.env.LLM_API_KEY;
-  process.env.LLM_API_KEY = "sk-vercel-env-test";
+  process.env.LLM_API_KEY = "sk-cf-env-test";
   try {
-    const statusRes = await GET(
-      new Request("https://railspec.example/api/llm?action=status", {
+    const statusRes = await handleFetch(
+      new Request("https://railspec.example/api/llm/status", {
         method: "GET",
       })
     );
@@ -182,7 +182,7 @@ test("server-side LLM proxy and Vercel/Cloudflare Fetch adapter work with env an
   });
 
   // POST without key falls back to demo mode cleanly
-  const demoPost = await POST(
+  const demoPost = await handleFetch(
     new Request("https://railspec.example/api/llm", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -583,7 +583,7 @@ test("security regressions: GuardrailEngine (edge-01, edge-02, edge-03), Vitest 
   const { compileToVitest } = await loadTsModule("src/engine/compiler.ts");
   const { parseIntentYaml, MAX_YAML_BYTES } = await loadTsModule("src/ir/io.ts");
   const { handleLlmProxyRequest } = await loadTsModule("server/llm-proxy.ts");
-  const { handleFetch } = await loadTsModule("api/llm.ts");
+  const { handleFetch } = await loadTsModule("server/llm-fetch.ts");
 
   // 1. GuardrailEngine: tool spoofing, loose coercion, prototype lookup, unparseable fail-closed, required fields
   const engine = new GuardrailEngine([

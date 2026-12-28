@@ -1,4 +1,4 @@
-import { handleFetch } from "../../../api/llm";
+import { handleFetch } from "../../../server/llm-fetch";
 
 interface PagesContext {
   request: Request;
