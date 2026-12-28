@@ -17,6 +17,7 @@ import {
 import { GuardrailEngine, type Invariant } from "../runtime/guardrail";
 import { type StudioPhase } from "../mcp/useMcpAppBridge";
 import { type DocSectionId } from "./docsMeta";
+import { type GuideSlug } from "./guidesMeta";
 import { TeamsWaitlistModal } from "./TeamsWaitlistModal";
 import { version as PACKAGE_VERSION } from "../../package.json";
 import phase1Screenshot from "../../docs/screenshots/phase1-typed-nl.png";
@@ -36,6 +37,7 @@ const SENDER_CONTACT_EMAIL = "hello@railspec.dev";
 interface LandingPageProps {
   onOpenStudio: (phase?: StudioPhase) => void;
   onOpenDocs: (section?: DocSectionId) => void;
+  onOpenGuides: (slug?: GuideSlug) => void;
 }
 
 type DemoSpecId = "trial-expiry-notifier" | "refund-approval";
@@ -342,7 +344,7 @@ const GUARDRAIL_PRESETS: GuardrailPreset[] = [
   {
     id: "grep-safe",
     label: "Read-only grep for same string",
-    note: "Zero false positives — grep is not invoking git push",
+    note: "Allowed — grep is searching text, not invoking git push",
     tool: "shell",
     payload: { command: "grep 'git push --force' README.md" },
   },
@@ -800,7 +802,11 @@ function handleTabListKeyDown<T extends string>(
   }
 }
 
-export function LandingPage({ onOpenStudio, onOpenDocs }: LandingPageProps) {
+export function LandingPage({
+  onOpenStudio,
+  onOpenDocs,
+  onOpenGuides,
+}: LandingPageProps) {
   const [demoSpecId, setDemoSpecId] = useState<DemoSpecId>(
     "trial-expiry-notifier"
   );
@@ -1039,11 +1045,26 @@ export function LandingPage({ onOpenStudio, onOpenDocs }: LandingPageProps) {
 
           <div className="flex shrink-0 items-center gap-1.5 sm:gap-2.5">
             <a
+              href="/guides"
+              onClick={(e) => {
+                if (!e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey && e.button === 0) {
+                  e.preventDefault();
+                  setMobileMenuOpen(false);
+                  onOpenGuides(undefined);
+                }
+              }}
+              className="hidden sm:inline-flex min-h-9 items-center gap-1.5 whitespace-nowrap rounded-lg border border-zinc-800 bg-zinc-900/70 px-2.5 sm:px-3 py-1.5 text-xs font-medium text-zinc-300 hover:border-zinc-700 hover:text-white transition"
+            >
+              <span>Guides</span>
+            </a>
+            <a
               href="/docs"
               onClick={(e) => {
-                e.preventDefault();
-                setMobileMenuOpen(false);
-                onOpenDocs("overview");
+                if (!e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey && e.button === 0) {
+                  e.preventDefault();
+                  setMobileMenuOpen(false);
+                  onOpenDocs("overview");
+                }
               }}
               className="inline-flex min-h-9 items-center gap-1.5 whitespace-nowrap rounded-lg border border-zinc-800 bg-zinc-900/70 px-2.5 sm:px-3 py-1.5 text-xs font-medium text-zinc-300 hover:border-zinc-700 hover:text-white transition"
             >
@@ -1074,18 +1095,21 @@ export function LandingPage({ onOpenStudio, onOpenDocs }: LandingPageProps) {
             >
               <span>Get updates</span>
             </a>
-            <button
-              type="button"
-              onClick={() => {
-                setMobileMenuOpen(false);
-                onOpenStudio();
+            <a
+              href="/studio"
+              onClick={(e) => {
+                if (!e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey && e.button === 0) {
+                  e.preventDefault();
+                  setMobileMenuOpen(false);
+                  onOpenStudio();
+                }
               }}
-              className="inline-flex min-h-9 items-center gap-1.5 whitespace-nowrap rounded-lg bg-indigo-600 px-2.5 sm:px-3.5 py-1.5 text-xs font-semibold text-white shadow-sm shadow-indigo-950/60 hover:bg-indigo-500 transition cursor-pointer"
+              className="inline-flex min-h-9 items-center gap-1.5 whitespace-nowrap rounded-lg bg-indigo-600 px-2.5 sm:px-3.5 py-1.5 text-xs font-semibold text-white shadow-sm shadow-indigo-950/60 hover:bg-indigo-500 transition"
             >
               <span className="sm:hidden">Studio</span>
               <span className="hidden sm:inline">Launch Studio</span>
               <span aria-hidden="true">→</span>
-            </button>
+            </a>
             <button
               type="button"
               onClick={() => setMobileMenuOpen((open) => !open)}
@@ -1126,6 +1150,19 @@ export function LandingPage({ onOpenStudio, onOpenDocs }: LandingPageProps) {
                   {item.label}
                 </a>
               ))}
+              <a
+                href="/guides"
+                onClick={(e) => {
+                  if (!e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey && e.button === 0) {
+                    e.preventDefault();
+                    setMobileMenuOpen(false);
+                    onOpenGuides(undefined);
+                  }
+                }}
+                className="block rounded-lg px-3 py-2 text-sm font-medium text-zinc-300 hover:bg-zinc-900 hover:text-white transition"
+              >
+                Guides
+              </a>
             </nav>
             <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-zinc-800/80 pt-3">
               <a
@@ -1756,7 +1793,7 @@ export function LandingPage({ onOpenStudio, onOpenDocs }: LandingPageProps) {
                   Pure TypeScript Runtime · No eval · No LLM-in-the-loop
                 </span>
                 <h2 className="mt-2 text-3xl font-bold tracking-tight text-white sm:text-4xl">
-                  Deterministic guardrails that never hallucinate
+                  Deterministic guardrails with no LLM in the loop
                 </h2>
                 <p className="mt-4 text-base text-zinc-400 leading-relaxed">
                   Prompt instructions like{" "}
@@ -1766,7 +1803,7 @@ export function LandingPage({ onOpenStudio, onOpenDocs }: LandingPageProps) {
                   synchronously before any tool call executes — including token-aware shell parsing (
                   <code className="font-mono text-xs text-zinc-200">!invokes</code>) that blocks{" "}
                   <code className="font-mono text-xs text-rose-300">git push --force</code>{" "}
-                  without false positives on{" "}
+                  while avoiding false matches on{" "}
                   <code className="font-mono text-xs text-emerald-300">grep</code> or commit messages.
                 </p>
 
@@ -2124,7 +2161,7 @@ export function LandingPage({ onOpenStudio, onOpenDocs }: LandingPageProps) {
                   </p>
                   <ul className="mt-6 space-y-2.5 text-sm text-zinc-300">
                     {[
-                      "Full CLI, MCP server/proxy & PreToolUse hooks (<5ms offline)",
+                      "Full CLI, MCP server/proxy & PreToolUse hooks (100% local)",
                       "Local relative-path extends for monorepos",
                       "Contract regression diff (railspec drift --base main)",
                       "Client-side secret redaction & local audit log (railspec audit tail)",
@@ -2222,7 +2259,7 @@ export function LandingPage({ onOpenStudio, onOpenDocs }: LandingPageProps) {
                 },
                 {
                   q: "How do RailSpec's deterministic MCP guardrails work?",
-                  a: "RailSpec evaluates invariants[] in pure TypeScript with no eval and no LLM in the loop. It supports conditional rules (when), token-aware shell command rules (such as command !invokes 'git push --force' without false positives on grep or commit messages), bounded regex matching, and portable tool scopes via an MCP server, transparent upstream MCP proxy, or PreToolUse agent hooks.",
+                  a: "RailSpec evaluates invariants[] in pure TypeScript with no eval and no LLM in the loop. It supports conditional rules (when), token-aware shell command rules (such as command !invokes 'git push --force' while avoiding false matches on grep or commit messages), bounded regex matching, and portable tool scopes via an MCP server, transparent upstream MCP proxy, or PreToolUse agent hooks.",
                 },
                 {
                   q: "What is the difference between a repo-wide intent.yaml and a per-feature specs/<feature>.intent.yaml?",
@@ -2234,7 +2271,7 @@ export function LandingPage({ onOpenStudio, onOpenDocs }: LandingPageProps) {
                 },
                 {
                   q: "Do I have to run RailSpec commands manually, or does it enforce things automatically?",
-                  a: "Once installed, PreToolUse hooks run automatically (<5ms) on every tool call to block or require approval for violations of your root intent.yaml and direct edits to @railspec-generated assertion files. Drift checks run automatically via your agent's MCP workflow after code changes and in CI via railspec drift --all.",
+                  a: "Once installed, PreToolUse hooks run automatically and locally (no LLM or network call) on every tool call to block or require approval for violations of your root intent.yaml and direct edits to @railspec-generated assertion files. Drift checks run automatically via your agent's MCP workflow after code changes and in CI via railspec drift --all.",
                 },
                 {
                   q: "How does RailSpec stop an AI agent from cheating by editing or skipping tests?",
@@ -2323,7 +2360,44 @@ export function LandingPage({ onOpenStudio, onOpenDocs }: LandingPageProps) {
               </a>
             </div>
 
-            <div className="mt-10 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            {/* Featured Guide Callout */}
+            <a
+              href="/guides/stop-ai-coding-agents-from-changing-tests"
+              onClick={(e) => {
+                if (!e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey && e.button === 0) {
+                  e.preventDefault();
+                  onOpenGuides("stop-ai-coding-agents-from-changing-tests");
+                }
+              }}
+              className="mt-10 group flex flex-col justify-between gap-4 rounded-2xl border border-indigo-500/35 bg-gradient-to-r from-indigo-950/40 via-zinc-950/90 to-zinc-950 p-6 sm:flex-row sm:items-center hover:border-indigo-400/60 transition"
+            >
+              <div className="max-w-2xl">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="inline-flex rounded-full border border-indigo-500/40 bg-indigo-500/15 px-2.5 py-0.5 font-mono text-[11px] font-medium text-indigo-300">
+                    Featured Guide
+                  </span>
+                  <span className="text-xs text-zinc-400">
+                    Guardrails &amp; CI · 7 min read
+                  </span>
+                </div>
+                <h3 className="mt-2.5 text-lg font-bold text-white group-hover:text-indigo-200 transition">
+                  How to Stop AI Coding Agents from Changing Your Tests
+                </h3>
+                <p className="mt-1.5 text-xs sm:text-sm leading-relaxed text-zinc-400">
+                  Lock edge cases in <code className="font-mono text-indigo-300">intent.yaml</code>, compile immutable{" "}
+                  <code className="font-mono text-indigo-300">@railspec-generated</code> Vitest/pytest suites, block direct test edits locally with{" "}
+                  <code className="font-mono text-indigo-300">PreToolUse</code> hooks, and reject{" "}
+                  <code className="font-mono text-indigo-300">.skip()</code> or <code className="font-mono text-indigo-300">@ts-ignore</code> with{" "}
+                  <code className="font-mono text-indigo-300">railspec diff-gate</code>.
+                </p>
+              </div>
+              <div className="inline-flex shrink-0 items-center gap-1.5 text-xs font-semibold text-indigo-300 group-hover:text-indigo-200">
+                <span>Read the guide</span>
+                <span aria-hidden="true">→</span>
+              </div>
+            </a>
+
+            <div className="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
               {(
                 [
                   {
@@ -2459,14 +2533,44 @@ export function LandingPage({ onOpenStudio, onOpenDocs }: LandingPageProps) {
             <ul className="flex flex-wrap items-center gap-5 text-zinc-400">
               <li>
                 <a
+                  href="/guides"
+                  onClick={(e) => {
+                    if (!e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey && e.button === 0) {
+                      e.preventDefault();
+                      onOpenGuides(undefined);
+                    }
+                  }}
+                  className="hover:text-zinc-200 transition"
+                >
+                  Guides
+                </a>
+              </li>
+              <li>
+                <a
                   href="/docs"
                   onClick={(e) => {
-                    e.preventDefault();
-                    onOpenDocs("overview");
+                    if (!e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey && e.button === 0) {
+                      e.preventDefault();
+                      onOpenDocs("overview");
+                    }
                   }}
                   className="hover:text-zinc-200 transition"
                 >
                   Docs
+                </a>
+              </li>
+              <li>
+                <a
+                  href="/studio"
+                  onClick={(e) => {
+                    if (!e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey && e.button === 0) {
+                      e.preventDefault();
+                      onOpenStudio();
+                    }
+                  }}
+                  className="hover:text-zinc-200 transition"
+                >
+                  Studio
                 </a>
               </li>
               <li>

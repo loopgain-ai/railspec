@@ -60,7 +60,8 @@
   },
   "scripts": {
     "dev": "vite",
-    "build": "tsc -b && vite build && npm run build:mcp",
+    "build": "tsc -b && vite build && npm run build:ssr && npm run build:mcp",
+    "build:ssr": "vite build --ssr src/entry-server.tsx --outDir dist-ssr && node scripts/prerender.mjs",
     "prepack": "npm run build",
     "build:mcp-app": "vite build --config vite.mcp-app.config.ts",
     "build:mcp": "npm run build:mcp-app && node scripts/build-mcp.mjs",
