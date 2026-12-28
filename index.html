@@ -111,7 +111,7 @@
                 "name": "How do RailSpec's deterministic MCP guardrails work?",
                 "acceptedAnswer": {
                   "@type": "Answer",
-                  "text": "RailSpec evaluates invariants[] in pure TypeScript with no eval and no LLM in the loop. It supports conditional rules (when), token-aware shell command rules (such as command !invokes 'git push --force' without false positives on grep or commit messages), bounded regex matching, and portable tool scopes via an MCP server, transparent upstream MCP proxy, or PreToolUse agent hooks."
+                  "text": "RailSpec evaluates invariants[] in pure TypeScript with no eval and no LLM in the loop. It supports conditional rules (when), token-aware shell command rules (such as command !invokes 'git push --force' while avoiding false matches on grep or commit messages), bounded regex matching, and portable tool scopes via an MCP server, transparent upstream MCP proxy, or PreToolUse agent hooks."
                 }
               },
               {
@@ -135,7 +135,7 @@
                 "name": "Do I have to run RailSpec commands manually, or does it enforce things automatically?",
                 "acceptedAnswer": {
                   "@type": "Answer",
-                  "text": "Once installed, PreToolUse hooks run automatically (<5ms) on every tool call to block or require approval for violations of your root intent.yaml and direct edits to @railspec-generated assertion files. Drift checks run automatically via your agent's MCP workflow after code changes and in CI via railspec drift --all."
+                  "text": "Once installed, PreToolUse hooks run automatically and locally (no LLM or network call) on every tool call to block or require approval for violations of your root intent.yaml and direct edits to @railspec-generated assertion files. Drift checks run automatically via your agent's MCP workflow after code changes and in CI via railspec drift --all."
                 }
               },
               {

@@ -1,4 +1,6 @@
+import { existsSync } from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
+import path from "node:path";
 import { defineConfig, loadEnv, type Plugin } from "vite";
 import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
@@ -159,6 +161,20 @@ function llmProxyPlugin(
       server.middlewares.use(middleware);
     },
     configurePreviewServer(server) {
+      // Serve prerendered dist/<route>/index.html for clean URLs (matching Vercel)
+      server.middlewares.use((req, _res, next) => {
+        if (req.method === "GET" && req.url) {
+          const [pathname, query = ""] = req.url.split("?");
+          const clean = pathname.replace(/\/+$/, "");
+          if (clean && !clean.startsWith("/api/") && !path.extname(clean)) {
+            const candidate = path.resolve("dist", clean.slice(1), "index.html");
+            if (existsSync(candidate)) {
+              req.url = `${clean}/index.html${query ? `?${query}` : ""}`;
+            }
+          }
+        }
+        next();
+      });
       server.middlewares.use(middleware);
     },
   };

@@ -86,6 +86,6 @@ When multiple invariants fail on the same tool call, RailSpec returns **all** vi
 
 RailSpec enforces `invariants[]` in three complementary ways:
 
-1. **`PreToolUse` Agent Hooks (`railspec hook`):** Automatically wired by `railspec setup <agent>`. Runs on every shell/file/MCP tool call in <5ms. Also blocks direct edits to `@railspec-generated` test files.
+1. **`PreToolUse` Agent Hooks (`railspec hook`):** Automatically wired by `railspec setup <agent>`. Runs locally on every shell/file/MCP tool call with no LLM or network call. Also blocks direct edits to `@railspec-generated` test files.
 2. **Transparent Upstream MCP Proxy (`railspec mcp -- <upstream-cmd>`):** Wraps *any* stdio MCP server (Postgres, Stripe, GitHub, Slack, etc.) and intercepts every `tools/call` before forwarding upstream.
 3. **Standalone CLI / SDK (`railspec guard` / `GuardrailEngine`):** Test payloads in CI or embed `new GuardrailEngine(graph.invariants).evaluate({ tool, payload })` directly in your own TypeScript runtime.

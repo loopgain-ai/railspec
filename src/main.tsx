@@ -1,5 +1,5 @@
 import { StrictMode } from "react";
-import { createRoot } from "react-dom/client";
+import { createRoot, hydrateRoot } from "react-dom/client";
 import "./index.css";
 
 const rootEl = document.getElementById("root")!;
@@ -14,11 +14,19 @@ async function mount() {
     );
   } else {
     const { Root } = await import("./Root");
-    createRoot(rootEl).render(
+    const app = (
       <StrictMode>
         <Root />
       </StrictMode>
     );
+    const currentPath =
+      window.location.pathname.replace(/\/+$/, "") || "/";
+    const ssrPath = rootEl.getAttribute("data-ssr-path");
+    if (rootEl.hasChildNodes() && ssrPath === currentPath) {
+      hydrateRoot(rootEl, app);
+    } else {
+      createRoot(rootEl).render(app);
+    }
   }
 }
 

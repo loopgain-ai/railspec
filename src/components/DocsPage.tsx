@@ -6,6 +6,7 @@ import {
   type DocSectionId,
   type DocSectionMeta,
 } from "./docsMeta";
+import { type GuideSlug } from "./guidesMeta";
 import { useHashScroll } from "../hooks/useHashScroll";
 
 const GITHUB_URL = "https://github.com/loopgain-ai/railspec";
@@ -14,6 +15,7 @@ const NPM_URL = "https://www.npmjs.com/package/railspec";
 interface DocsPageProps {
   section: DocSectionId;
   onSelectSection: (section: DocSectionId) => void;
+  onOpenGuides: (slug?: GuideSlug) => void;
   onBackToHome: () => void;
   onOpenStudio: (phase?: StudioPhase) => void;
 }
@@ -21,6 +23,7 @@ interface DocsPageProps {
 export default function DocsPage({
   section,
   onSelectSection,
+  onOpenGuides,
   onBackToHome,
   onOpenStudio,
 }: DocsPageProps) {
@@ -79,16 +82,21 @@ export default function DocsPage({
       <header className="sticky top-0 z-40 border-b border-zinc-800/80 bg-zinc-950/90 backdrop-blur-md">
         <div className="mx-auto flex max-w-7xl items-center justify-between gap-2 sm:gap-4 px-4 py-3.5 sm:px-6 lg:px-8">
           <div className="flex min-w-0 shrink-0 items-center gap-2 sm:gap-3">
-            <button
-              type="button"
-              onClick={onBackToHome}
-              className="flex items-center gap-2.5 text-zinc-100 hover:text-white transition cursor-pointer"
+            <a
+              href="/"
+              onClick={(e) => {
+                if (!e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey && e.button === 0) {
+                  e.preventDefault();
+                  onBackToHome();
+                }
+              }}
+              className="flex items-center gap-2.5 text-zinc-100 hover:text-white transition"
             >
               <RailSpecLogo className="w-8 h-8 shrink-0" />
               <span className="text-base font-semibold tracking-tight">
                 RailSpec
               </span>
-            </button>
+            </a>
             <span className="text-zinc-700" aria-hidden="true">
               /
             </span>
@@ -101,13 +109,30 @@ export default function DocsPage({
           </div>
 
           <div className="flex shrink-0 items-center gap-1.5 sm:gap-2.5">
-            <button
-              type="button"
-              onClick={onBackToHome}
-              className="hidden sm:inline-flex min-h-9 items-center whitespace-nowrap rounded-lg border border-zinc-800 bg-zinc-900/70 px-3 py-1.5 text-xs font-medium text-zinc-300 hover:border-zinc-700 hover:text-white transition cursor-pointer"
+            <a
+              href="/"
+              onClick={(e) => {
+                if (!e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey && e.button === 0) {
+                  e.preventDefault();
+                  onBackToHome();
+                }
+              }}
+              className="hidden sm:inline-flex min-h-9 items-center whitespace-nowrap rounded-lg border border-zinc-800 bg-zinc-900/70 px-3 py-1.5 text-xs font-medium text-zinc-300 hover:border-zinc-700 hover:text-white transition"
             >
               Home
-            </button>
+            </a>
+            <a
+              href="/guides"
+              onClick={(e) => {
+                if (!e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey && e.button === 0) {
+                  e.preventDefault();
+                  onOpenGuides(undefined);
+                }
+              }}
+              className="inline-flex min-h-9 items-center whitespace-nowrap rounded-lg border border-zinc-800 bg-zinc-900/70 px-3 py-1.5 text-xs font-medium text-zinc-300 hover:border-zinc-700 hover:text-white transition"
+            >
+              Guides
+            </a>
             <a
               href={NPM_URL}
               target="_blank"
@@ -124,14 +149,19 @@ export default function DocsPage({
             >
               GitHub Docs
             </a>
-            <button
-              type="button"
-              onClick={() => onOpenStudio(currentMeta.studioPhase)}
-              className="inline-flex min-h-9 items-center gap-1.5 whitespace-nowrap rounded-lg bg-indigo-600 px-3 sm:px-3.5 py-1.5 text-xs font-semibold text-white shadow-sm shadow-indigo-950/60 hover:bg-indigo-500 transition cursor-pointer"
+            <a
+              href={currentMeta.studioPhase ? `/studio?phase=${currentMeta.studioPhase}` : "/studio"}
+              onClick={(e) => {
+                if (!e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey && e.button === 0) {
+                  e.preventDefault();
+                  onOpenStudio(currentMeta.studioPhase);
+                }
+              }}
+              className="inline-flex min-h-9 items-center gap-1.5 whitespace-nowrap rounded-lg bg-indigo-600 px-3 sm:px-3.5 py-1.5 text-xs font-semibold text-white shadow-sm shadow-indigo-950/60 hover:bg-indigo-500 transition"
             >
               <span>Launch Studio</span>
               <span aria-hidden="true">→</span>
-            </button>
+            </a>
           </div>
         </div>
       </header>
@@ -186,20 +216,27 @@ export default function DocsPage({
                     <ul className="space-y-1">
                       {items.map((item) => {
                         const active = item.id === currentMeta.id;
+                        const href =
+                          item.id === "overview" ? "/docs" : `/docs/${item.id}`;
                         return (
                           <li key={item.id}>
-                            <button
-                              type="button"
-                              onClick={() => onSelectSection(item.id)}
+                            <a
+                              href={href}
+                              onClick={(e) => {
+                                if (!e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey && e.button === 0) {
+                                  e.preventDefault();
+                                  onSelectSection(item.id);
+                                }
+                              }}
                               aria-current={active ? "page" : undefined}
-                              className={`w-full rounded-lg px-2.5 py-2 text-left text-sm transition cursor-pointer ${
+                              className={`block w-full rounded-lg px-2.5 py-2 text-left text-sm transition ${
                                 active
                                   ? "bg-indigo-500/15 font-medium text-indigo-300 ring-1 ring-inset ring-indigo-500/30"
                                   : "text-zinc-400 hover:bg-zinc-900 hover:text-zinc-100"
                               }`}
                             >
                               {item.shortTitle}
-                            </button>
+                            </a>
                           </li>
                         );
                       })}
@@ -500,7 +537,7 @@ function OverviewSection({
               <strong className="text-zinc-100">
                 Deterministic Guardrail Runtime
               </strong>,
-              "Blocks rule-breaking shell, file, or MCP tool calls in pure TypeScript (<5ms, no eval, no LLM).",
+              "Blocks rule-breaking shell, file, or MCP tool calls locally in pure TypeScript (no eval, no LLM).",
               <InlineCode>invariants[]</InlineCode>,
             ],
             [
