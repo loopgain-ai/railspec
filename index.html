@@ -73,7 +73,7 @@
             "codeRepository": "https://github.com/loopgain-ai/railspec",
             "applicationCategory": "DeveloperApplication",
             "operatingSystem": "Cross-platform (Node.js >= 20, Web)",
-            "softwareVersion": "0.1.3",
+            "softwareVersion": "0.1.6",
             "license": "https://www.apache.org/licenses/LICENSE-2.0",
             "description": "Turn vague natural language into typed schema bindings, Vitest/pytest edge-case tests, deterministic TypeScript MCP guardrails, a bidirectional spatial canvas, and continuous drift checks backed by intent.yaml.",
             "offers": {
@@ -104,6 +104,14 @@
                 "acceptedAnswer": {
                   "@type": "Answer",
                   "text": "No. When installed in Antigravity, Claude Code, Claude Desktop, OpenAI Codex, or Grok Build/Cursor, your host coding agent supplies the reasoning directly via RailSpec's MCP tools. The standalone web Studio also boots immediately in Offline Demo Mode with no API key required."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "How do I stop a coding agent from force pushing or running destructive git commands?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "Add a shell invariant to intent.yaml — for example, id: no-force-push, rule: \"command !invokes 'git push --force'\", tools: [\"shell\"], and on_violation: \"block_call\". Where a PreToolUse hook is installed (such as Claude Code or Antigravity), RailSpec blocks the command before it runs. Because !invokes is token-aware, chained commands like \"npm test && git push --force\" are caught while harmless commands like grep \"--force\" are allowed. The same pattern covers git commit --no-verify, git reset --hard, and similar shell commands. See https://railspec.dev/docs/guardrails for full syntax."
                 }
               },
               {

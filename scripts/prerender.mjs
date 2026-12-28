@@ -122,7 +122,7 @@ async function main() {
     const outPath =
       route.path === "/"
         ? templatePath
-        : path.join(DIST_DIR, route.path.replace(/^\/+/, ""), "index.html");
+        : path.join(DIST_DIR, `${route.path.replace(/^\/+/, "")}.html`);
 
     mkdirSync(path.dirname(outPath), { recursive: true });
     writeFileSync(outPath, finalHtml, "utf8");

@@ -16,7 +16,7 @@ function urlToDistFile(url) {
   if (pathname === "/" || pathname === "") {
     return path.join(DIST_DIR, "index.html");
   }
-  return path.join(DIST_DIR, pathname.replace(/^\/+/, ""), "index.html");
+  return path.join(DIST_DIR, `${pathname.replace(/^\/+/, "")}.html`);
 }
 
 function extractRootHtml(html) {
@@ -66,6 +66,16 @@ test("every sitemap URL is prerendered to static HTML with visible text, canonic
       `Missing prerendered HTML for ${url} at ${filePath}`
     );
 
+    const { pathname } = new URL(url);
+    if (pathname !== "/" && pathname !== "") {
+      const folderIndex = path.join(DIST_DIR, pathname.replace(/^\/+/, ""), "index.html");
+      assert.equal(
+        existsSync(folderIndex),
+        false,
+        `Unexpected folder index.html at ${folderIndex} — flat .html files must be used so Vercel serves no-slash URLs with 200`
+      );
+    }
+
     const html = readFileSync(filePath, "utf8");
     const rootHtml = extractRootHtml(html);
 
@@ -103,13 +113,40 @@ test("homepage static HTML contains crawlable links and synced softwareVersion",
     html.includes(`"softwareVersion": "${PACKAGE_JSON.version}"`),
     `Homepage JSON-LD softwareVersion should match package.json (${PACKAGE_JSON.version})`
   );
+  assert.ok(
+    rootHtml.includes(
+      "How do I stop a coding agent from force pushing or running destructive git commands?"
+    ),
+    "Homepage missing force-push FAQ visible text"
+  );
+  assert.ok(
+    rootHtml.includes('href="/docs/guardrails"'),
+    "Homepage force-push FAQ missing /docs/guardrails link"
+  );
+  const jsonLd = extractJsonLd(html);
+  const faqNode = (jsonLd["@graph"] ?? []).find((n) => n["@type"] === "FAQPage");
+  assert.ok(faqNode, "Homepage missing FAQPage JSON-LD");
+  assert.ok(
+    faqNode.mainEntity.some(
+      (q) =>
+        q.name ===
+        "How do I stop a coding agent from force pushing or running destructive git commands?"
+    ),
+    "Homepage FAQPage JSON-LD missing force-push FAQ"
+  );
+});
+
+test("vercel.json enables cleanUrls with trailingSlash disabled", () => {
+  const vercel = JSON.parse(readFileSync(path.resolve("vercel.json"), "utf8"));
+  assert.equal(vercel.cleanUrls, true);
+  assert.equal(vercel.trailingSlash, false);
 });
 
 test("flagship guide static HTML has Article, HowTo, FAQPage, and RailSpec defense details", () => {
   const guideHtml = readFileSync(
     path.join(
       DIST_DIR,
-      "guides/stop-ai-coding-agents-from-changing-tests/index.html"
+      "guides/stop-ai-coding-agents-from-changing-tests.html"
     ),
     "utf8"
   );

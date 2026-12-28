@@ -161,15 +161,23 @@ function llmProxyPlugin(
       server.middlewares.use(middleware);
     },
     configurePreviewServer(server) {
-      // Serve prerendered dist/<route>/index.html for clean URLs (matching Vercel)
-      server.middlewares.use((req, _res, next) => {
+      // Serve flat prerendered dist/<route>.html for clean URLs and 308 trailing-slash URLs (matching Vercel cleanUrls + trailingSlash: false)
+      server.middlewares.use((req, res, next) => {
         if (req.method === "GET" && req.url) {
           const [pathname, query = ""] = req.url.split("?");
-          const clean = pathname.replace(/\/+$/, "");
-          if (clean && !clean.startsWith("/api/") && !path.extname(clean)) {
-            const candidate = path.resolve("dist", clean.slice(1), "index.html");
-            if (existsSync(candidate)) {
-              req.url = `${clean}/index.html${query ? `?${query}` : ""}`;
+          if (pathname.length > 1 && !pathname.startsWith("/api/")) {
+            const clean = pathname.replace(/\/+$/, "");
+            if (clean && !path.extname(clean)) {
+              const flatCandidate = path.resolve("dist", `${clean.slice(1)}.html`);
+              if (existsSync(flatCandidate)) {
+                if (pathname.endsWith("/")) {
+                  res.statusCode = 308;
+                  res.setHeader("Location", `${clean}${query ? `?${query}` : ""}`);
+                  res.end();
+                  return;
+                }
+                req.url = `${clean}.html${query ? `?${query}` : ""}`;
+              }
             }
           }
         }
