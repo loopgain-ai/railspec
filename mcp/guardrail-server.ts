@@ -94,7 +94,7 @@ const LOCAL_WRITE_ANNOTATIONS = {
 const UPSTREAM_REQUEST_TIMEOUT_MS = 30_000;
 const SERVER_INFO = {
   name: "railspec-mcp",
-  version: "0.1.6",
+  version: "0.1.7",
 };
 
 const STUDIO_APP_UI_META = {
