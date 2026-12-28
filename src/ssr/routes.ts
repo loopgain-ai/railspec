@@ -80,8 +80,8 @@ function buildGuideJsonLd(guide: GuideMeta, canonical: string): Record<string, u
         {
           "@type": "HowToStep",
           position: 2,
-          name: "Install PreToolUse guardrail hooks (where supported)",
-          text: "Run npx railspec setup claude --install . or npx railspec setup antigravity --install ~/.gemini/config/plugins/railspec to block direct edits to @railspec-generated test files before disk mutation. For Codex and Cursor, install the MCP integration and rely on railspec diff-gate and railspec verify in CI instead.",
+          name: "Install PreToolUse guardrail hooks",
+          text: "Run npx railspec setup claude --install ., npx railspec setup antigravity --install ~/.gemini/config/plugins/railspec, npx railspec setup codex --install ., or npx railspec setup cursor --install . to block direct edits to @railspec-generated test files before disk mutation. Codex CLI users then run /hooks once to trust the repo-local hook. Keep railspec diff-gate and railspec verify in CI as the merge gate.",
         },
         {
           "@type": "HowToStep",

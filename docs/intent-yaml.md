@@ -111,7 +111,7 @@ assertions:
 
 RailSpec supports two complementary layouts in the same repository:
 
-1. **Root `intent.yaml` (repo-level):** Holds ongoing safety guardrails (blocking destructive shell commands, `.env` edits, force pushes) and shared domain bindings. Claude Code and Antigravity `PreToolUse` hooks auto-load the root `intent.yaml` on every agent tool call. Codex and Cursor load the same root spec through MCP, the upstream MCP proxy, and CI `railspec diff-gate`.
+1. **Root `intent.yaml` (repo-level):** Holds ongoing safety guardrails (blocking destructive shell commands, `.env` edits, force pushes) and shared domain bindings. Native `PreToolUse` hooks on Claude Code, Antigravity, Codex CLI, and Cursor auto-load the root `intent.yaml` on matching agent tool calls.
 2. **Per-feature `specs/<feature>.intent.yaml`:** Scopes a single feature's intent, bindings, `entrypoint`, and `assertions[]` so every spec stays compact and auditable. `railspec drift --all` and `railspec validate --all` automatically discover both root `intent.yaml` and all `specs/**/*.yaml` files.
 
 ---

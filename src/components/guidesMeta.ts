@@ -59,7 +59,7 @@ export const GUIDES: GuideMeta[] = [
       {
         question: "Which AI coding agents does this setup work with?",
         answer:
-          "One intent.yaml works across Claude Code, Antigravity, OpenAI Codex, Cursor, and any MCP-compatible client. Claude Code and Antigravity support native PreToolUse hooks that block test edits before disk mutation; Codex and Cursor do not install a pre-execution blocking hook and rely on railspec diff-gate and railspec verify in CI instead. No external LLM API key is required.",
+          "One intent.yaml works across Claude Code, Antigravity, OpenAI Codex, Cursor, and any MCP-compatible client. All four agents can install native PreToolUse hooks that block test edits before disk mutation. Codex CLI requires a one-time /hooks trust approval. railspec diff-gate and railspec verify remain the CI merge gate. No external LLM API key is required.",
       },
     ],
   },

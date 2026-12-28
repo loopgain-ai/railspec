@@ -49,7 +49,7 @@ From one `intent.yaml`, RailSpec compiles ready-to-use artifacts:
 * **`<id>.spec.md`** — Unambiguous Markdown brief (including `schema_context`) for engineers and coding agents.
 * **`<id>.test.ts` / `test_<id>.py`** — Runnable **Vitest** (JS/TS) or **pytest** (Python) suites enforcing every locked Phase 2 edge case (with optional `intent.entrypoint` for zero-edit imports), plus multi-language `testPath` and on-disk `file#symbol` drift verification.
 
-At runtime, RailSpec enforces `invariants[]` in **pure deterministic TypeScript** (no `eval`, no LLM-in-the-loop) — including conditional rules (`when: "env == 'prod'"`), token-aware shell command rules (`command !invokes 'git push --force'` without false positives on `grep`/`echo`/commit messages), bounded regex matching (`!matches`), and portable tool scopes (`tools: ["file_write"]`, `["shell"]`) — via an MCP server, a transparent upstream MCP proxy (`railspec mcp -- <upstream>`), or native `PreToolUse` agent hooks on Claude Code and Antigravity. OpenAI Codex and Cursor do not expose native `PreToolUse` file hooks; they rely on MCP, the upstream proxy, and CI `railspec diff-gate`.
+At runtime, RailSpec enforces `invariants[]` in **pure deterministic TypeScript** (no `eval`, no LLM-in-the-loop) — including conditional rules (`when: "env == 'prod'"`), token-aware shell command rules (`command !invokes 'git push --force'` without false positives on `grep`/`echo`/commit messages), bounded regex matching (`!matches`), and portable tool scopes (`tools: ["file_write"]`, `["shell"]`) — via native `PreToolUse` agent hooks on Claude Code, Antigravity, OpenAI Codex CLI, and Cursor, plus an MCP server and a transparent upstream MCP proxy (`railspec mcp -- <upstream>`). CI `railspec diff-gate` remains the merge-gate backstop.
 
 ### What an `intent.yaml` looks like
 
@@ -100,7 +100,7 @@ Read the full reference documentation online at **[railspec.dev/docs](https://ra
 
 RailSpec supports two complementary ways to organize `intent.yaml` files—you can use either on its own or combine both in the same repository:
 
-* **Repo-level `intent.yaml` (brand-new or existing projects):** Place an `intent.yaml` at the repository root to define ongoing safety guardrails (such as blocking destructive shell commands, `.env` writes, or force pushes) and core domain bindings. On Claude Code and Antigravity, native `PreToolUse` hooks auto-load the root `intent.yaml` and enforce its `invariants[]` on every agent tool call. On OpenAI Codex and Cursor, the same invariants are enforced through the RailSpec MCP server, the upstream MCP proxy, and CI `railspec diff-gate`.
+* **Repo-level `intent.yaml` (brand-new or existing projects):** Place an `intent.yaml` at the repository root to define ongoing safety guardrails (such as blocking destructive shell commands, `.env` writes, or force pushes) and core domain bindings. Native `PreToolUse` hooks on Claude Code, Antigravity, Codex CLI, and Cursor auto-load the root `intent.yaml` and enforce its `invariants[]` on matching agent tool calls.
   * *Brand-new repos:* Seed `intent.yaml` before writing your first line of code so every agent session starts with clear boundaries and verifiable contracts.
   * *Existing repos:* Add `intent.yaml` retroactively to bind key domain concepts to your existing schemas/types, enforce runtime guardrails on agent tool calls, and run drift checks in CI.
 * **Per-feature spec (`specs/<feature>.intent.yaml`):** When adding a new feature or workflow to an existing codebase, create a scoped spec before coding—bind ambiguous phrases to real workspace schemas (`file#symbol` or `table.column`), lock concrete edge cases into `assertions[]`, compile `.spec.md` and `.test.ts` / `test_*.py`, implement the feature, and verify zero drift. Keeping features in separate files keeps every spec compact and human-auditable, while compiled assertion tests and `railspec drift --all` (in tests/CI) continue protecting each feature even when you work on unrelated code. *(If a feature introduces a guardrail that should run globally, place it in root `intent.yaml` or pull it in via `extends:`.)*
@@ -113,7 +113,7 @@ Requires **Node.js ≥ 20**. Published on npm as [`railspec`](https://www.npmjs.
 
 ### 0. Set up your coding agent with a single prompt
 
-Paste this into **Antigravity, Claude Code, Claude Desktop, OpenAI Codex, or Grok Build/Cursor** — your agent reads [`railspec.dev/llms.txt`](https://railspec.dev/llms.txt), wires up MCP for its harness (plus native `PreToolUse` hooks on Claude Code and Antigravity), and initializes `intent.yaml` automatically (no external API key needed):
+Paste this into **Antigravity, Claude Code, Claude Desktop, OpenAI Codex, or Grok Build/Cursor** — your agent reads [`railspec.dev/llms.txt`](https://railspec.dev/llms.txt), wires up MCP and native `PreToolUse` hooks for its harness, and initializes `intent.yaml` automatically (no external API key needed):
 
 ```text
 Read https://railspec.dev/llms.txt and set up RailSpec for this repository.
@@ -150,8 +150,8 @@ Guardrail enforcement follows the harness:
 | --- | --- | --- |
 | **Antigravity** | Yes | `PreToolUse` hook + MCP server |
 | **Claude Code** | Yes | `PreToolUse` hook + MCP server |
-| **OpenAI Codex** | No | MCP server, upstream MCP proxy (`railspec mcp -- <upstream>`), and CI `railspec diff-gate` |
-| **Grok Build / Cursor** | No | MCP server, upstream MCP proxy (`railspec mcp -- <upstream>`), and CI `railspec diff-gate` |
+| **OpenAI Codex** | Yes (CLI `.codex/hooks.json`; trust once with `/hooks`) | `PreToolUse` hook for `apply_patch` and `Bash` + MCP server |
+| **Grok Build / Cursor** | Yes (Cursor `.cursor/hooks.json`) | `preToolUse` hook for Shell/Write/Edit/Delete + MCP server |
 
 * **Antigravity** (embedded side-pane Studio via MCP Apps + native `PreToolUse` hook + rules & skill):
   ```bash
@@ -169,11 +169,11 @@ Guardrail enforcement follows the harness:
   # One-line global Claude Desktop app setup (claude_desktop_config.json)
   npx railspec setup claude-desktop --install
   ```
-* **OpenAI Codex** (MCP App side panel in Codex Desktop / ChatGPT app, `.codex/config.toml`, `.agents/skills/railspec/`, and `AGENTS.md`; MCP + proxy + CI `diff-gate`, with no native `PreToolUse` file hook):
+* **OpenAI Codex** (MCP App side panel in Codex Desktop / ChatGPT app, `.codex/config.toml`, native `PreToolUse` hook in `.codex/hooks.json`, `.agents/skills/railspec/`, and `AGENTS.md`). After install, run `/hooks` in Codex CLI once to trust the repo-local hook:
   ```bash
   npx railspec setup codex --install /path/to/your/repo
   ```
-* **Grok Build/Cursor** (native `.grok/config.toml` for Grok Build TUI + `.cursor/mcp.json` & `.cursor/rules/railspec.mdc` for desktop IDE; MCP + proxy + CI `diff-gate`, with no native `PreToolUse` file hook):
+* **Grok Build/Cursor** (native `.grok/config.toml` for Grok Build TUI + `.cursor/mcp.json`, `.cursor/hooks.json` `preToolUse` hook, and `.cursor/rules/railspec.mdc` for desktop IDE):
   ```bash
   npx railspec setup grok --install /path/to/your/repo
   # (or: npx railspec setup cursor --install /path/to/your/repo)
@@ -234,13 +234,13 @@ Connect the repo with build command `npm run build` and output directory `dist`.
 ## FAQ
 
 * **How is RailSpec different from `AGENTS.md`, `CLAUDE.md`, or `.cursorrules`?**
-  Prompt instruction files are advisory—models can forget or ignore them as context grows. RailSpec's `intent.yaml` is a Zod-validated executable contract: it compiles locked edge cases into runnable Vitest or pytest suites, enforces deterministic guardrails outside the LLM (native `PreToolUse` hooks on Claude Code and Antigravity; MCP, the upstream proxy, and CI `diff-gate` on Codex and Cursor), and verifies spec-to-code drift in CI.
+  Prompt instruction files are advisory—models can forget or ignore them as context grows. RailSpec's `intent.yaml` is a Zod-validated executable contract: it compiles locked edge cases into runnable Vitest or pytest suites, enforces deterministic `PreToolUse` guardrails outside the LLM, and verifies spec-to-code drift in CI.
 * **What is the difference between root `intent.yaml` and `specs/<feature>.intent.yaml`?**
-  Root `intent.yaml` holds repo-wide guardrails. Claude Code and Antigravity enforce them automatically through native `PreToolUse` hooks on every agent tool call. Codex and Cursor enforce the same invariants through MCP, the upstream MCP proxy, and CI `railspec diff-gate`. Per-feature specs (`specs/<feature>.intent.yaml`) keep each feature's intent, schema bindings, entrypoint, and edge-case assertions compact and human-auditable while continuing to protect that feature through compiled tests and `railspec drift --all` in tests/CI. (To promote a feature guardrail globally, add it to root `intent.yaml` or pull it in via `extends:`.)
+  Root `intent.yaml` holds repo-wide guardrails enforced automatically by native `PreToolUse` hooks on Claude Code, Antigravity, Codex CLI, and Cursor. Per-feature specs (`specs/<feature>.intent.yaml`) keep each feature's intent, schema bindings, entrypoint, and edge-case assertions compact and human-auditable while continuing to protect that feature through compiled tests and `railspec drift --all` in tests/CI. (To promote a feature guardrail globally, add it to root `intent.yaml` or pull it in via `extends:`.)
 * **Do I have to run CLI commands manually, or does RailSpec check things automatically?**
-  On Claude Code and Antigravity, native `PreToolUse` hooks run automatically (<5ms) on every tool call to block or require approval for root `intent.yaml` violations and direct edits to `@railspec-generated` test files. On Codex and Cursor, install the MCP server (and wrap upstream MCP servers with `railspec mcp -- <upstream>` when you need call-time enforcement), then run `railspec diff-gate` and `railspec verify` in CI. Drift checks run via your agent's MCP workflow after code changes and in CI via `railspec drift --all`.
+  Native `PreToolUse` hooks run automatically (<5ms) on matching tool calls to block root `intent.yaml` violations and direct edits to `@railspec-generated` test files. Codex CLI requires a one-time `/hooks` trust approval for the repo-local hook. Wrap upstream MCP servers with `railspec mcp -- <upstream>` for call-time MCP enforcement, and keep `railspec diff-gate` in CI as the merge gate. Drift checks run via your agent's MCP workflow after code changes and in CI via `railspec drift --all`.
 * **How does RailSpec stop an AI agent from cheating by editing or skipping tests?**
-  Compiled Vitest and pytest suites carry a `@railspec-generated` provenance header with an assertion SHA-256 hash. Native `PreToolUse` hooks on Claude Code and Antigravity block direct edits to those files. On every agent, including Codex and Cursor, `railspec diff-gate` inspects diffs to reject `.skip()`, `@ts-ignore`, `# type: ignore`, entrypoint mocking, and weakened `intent.yaml` invariants.
+  Compiled Vitest and pytest suites carry a `@railspec-generated` provenance header with an assertion SHA-256 hash. Native `PreToolUse` hooks block direct edits to those files, and `railspec diff-gate` inspects diffs to reject `.skip()`, `@ts-ignore`, `# type: ignore`, entrypoint mocking, and weakened `intent.yaml` invariants.
 * **What is contract drift and how does RailSpec catch it?**
   Tier 1 drift checks deterministically catch stale binding offsets, renamed `file#symbol` code references, unparseable invariants, missing locked assertion IDs in test files, and weakened PR guardrails (`railspec drift --base main`), paired with a Tier 2 semantic review checklist.
 * **Can teams share baseline guardrails across multiple repositories?**

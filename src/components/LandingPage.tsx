@@ -494,15 +494,15 @@ npx railspec setup claude-desktop --install`,
   {
     id: "codex",
     label: "OpenAI Codex",
-    subtitle: "Portable Agent Skill (.agents/skills/railspec/), AGENTS.md instructions, and MCP server config.",
-    commands: `# One-line per-project Codex MCP config & skill setup
+    subtitle: "Portable Agent Skill, AGENTS.md, MCP server, and native PreToolUse hook. Trust the repo hook once with /hooks.",
+    commands: `# One-line per-project Codex MCP config, PreToolUse hook & skill setup
 npx railspec setup codex --install /path/to/your/repo`,
   },
   {
     id: "cursor",
     label: "Grok Build/Cursor",
-    subtitle: "Installs .cursor/mcp.json and .cursor/rules/railspec.mdc into your repository.",
-    commands: `# One-line Grok Build/Cursor MCP + rules setup
+    subtitle: "Installs .cursor/mcp.json, .cursor/hooks.json preToolUse hook, and .cursor/rules/railspec.mdc.",
+    commands: `# One-line Grok Build/Cursor MCP + preToolUse hook + rules setup
 npx railspec setup cursor --install /path/to/your/repo`,
   },
   {
@@ -1655,11 +1655,11 @@ export function LandingPage({
                 },
                 {
                   name: "OpenAI Codex",
-                  detail: "Portable Skill + AGENTS.md + MCP",
+                  detail: "Skill + MCP + PreToolUse",
                 },
                 {
                   name: "Grok Build/Cursor",
-                  detail: ".cursor/mcp.json + railspec.mdc",
+                  detail: ".cursor/mcp.json + PreToolUse",
                 },
                 {
                   name: "Any MCP Server",
@@ -2260,7 +2260,7 @@ export function LandingPage({
                 },
                 {
                   q: "How do I stop a coding agent from force pushing or running destructive git commands?",
-                  a: "Add a shell invariant to intent.yaml — for example, id: no-force-push, rule: \"command !invokes 'git push --force'\", tools: [\"shell\"], and on_violation: \"block_call\". Where a PreToolUse hook is installed (such as Claude Code or Antigravity), RailSpec blocks the command before it runs. Because !invokes is token-aware, chained commands like \"npm test && git push --force\" are caught while harmless commands like grep \"--force\" are allowed. The same pattern covers git commit --no-verify, git reset --hard, and similar shell commands.",
+                  a: "Add a shell invariant to intent.yaml — for example, id: no-force-push, rule: \"command !invokes 'git push --force'\", tools: [\"shell\"], and on_violation: \"block_call\". Where a PreToolUse hook is installed (Claude Code, Antigravity, Codex CLI, or Cursor), RailSpec blocks the command before it runs. Because !invokes is token-aware, chained commands like \"npm test && git push --force\" are caught while harmless commands like grep \"--force\" are allowed. The same pattern covers git commit --no-verify, git reset --hard, and similar shell commands.",
                   link: {
                     href: "/docs/guardrails",
                     docSection: "guardrails" as DocSectionId,

@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "hooks": {
+    "preToolUse": [
+      {
+        "command": "npx -y railspec hook --format cursor",
+        "matcher": "Shell|Write|Edit|MultiEdit|StrReplace|Delete",
+        "failClosed": true,
+        "timeout": 10
+      }
+    ]
+  }
+}

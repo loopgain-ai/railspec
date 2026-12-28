@@ -87,11 +87,11 @@ Inside Antigravity, Claude Code, Codex, and Cursor, the host coding agent suppli
   # Or per-repo hook + skill install:
   npm run railspec -- setup claude --install /path/to/your/repo
   ```
-- **OpenAI Codex** (`.agents/skills/railspec/`, `AGENTS.md`, `integrations/codex/config.toml`):
+- **OpenAI Codex** (`.agents/skills/railspec/`, `AGENTS.md`, `integrations/codex/config.toml`, `.codex/hooks.json` `PreToolUse` hook; trust once with `/hooks`):
   ```bash
   npm run railspec -- setup codex --install /path/to/your/repo
   ```
-- **Cursor** (`.cursor/mcp.json`, `.cursor/rules/railspec.mdc`):
+- **Cursor** (`.cursor/mcp.json`, `.cursor/hooks.json` `preToolUse` hook, `.cursor/rules/railspec.mdc`):
   ```bash
   npm run railspec -- setup cursor --install /path/to/your/repo
   ```
@@ -99,7 +99,7 @@ Inside Antigravity, Claude Code, Codex, and Cursor, the host coding agent suppli
 ## Running Locally
 - `npm run dev` — boots immediately in **Offline Demo Mode** with `localStorage` autosave, live drift detection, and `intent.yaml` import/export.
 - **Optional Standalone Web Live LLM Mode:** Copy `.env.example` to `.env` and set `LLM_API_KEY` (stays strictly server-side behind `/api/llm`; not needed when using RailSpec inside AI coding agents).
-- `npm test` — runs end-to-end tests across YAML I/O, structural drift detection & auto-fix, server-side LLM proxy + Cloudflare Pages adapters, full-phase MCP server + MCP App resource, upstream MCP proxy, and Antigravity/Claude Code `PreToolUse` hooks.
+- `npm test` — runs end-to-end tests across YAML I/O, structural drift detection & auto-fix, server-side LLM proxy + Cloudflare Pages adapters, full-phase MCP server + MCP App resource, upstream MCP proxy, and Antigravity/Claude Code/Cursor/Codex `PreToolUse` hooks.
 
 ## Releases & Subscriber Updates
 - **Version sync across every release (`vX.Y.Z`):** Always bump `package.json`, `package-lock.json`, `server.json` (keeping `description` <= 100 chars), `.claude-plugin/plugin.json`, `.claude-plugin/marketplace.json`, `integrations/claude-code/.claude-plugin/plugin.json`, `.cursor-plugin/plugin.json`, and `mcp/guardrail-server.ts` (`SERVER_INFO.version`) together; push + tag `vX.Y.Z`, trigger `release.yml` (publishes to npm + Official MCP Registry via GitHub OIDC), and run `npm run sync:antigravity`.

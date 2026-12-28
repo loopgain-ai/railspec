@@ -585,12 +585,10 @@ function OverviewSection({
             <p className="mt-2 text-xs text-zinc-400">
               Holds ongoing safety guardrails (blocking force pushes,{" "}
               <InlineCode>.env</InlineCode> edits, destructive shell commands)
-              and core domain bindings. Claude Code and Antigravity{" "}
-              <InlineCode>PreToolUse</InlineCode> hooks auto-load root{" "}
-              <InlineCode>intent.yaml</InlineCode> on every agent tool call.
-              Codex and Cursor enforce the same root spec through MCP, the
-              upstream MCP proxy, and CI{" "}
-              <InlineCode>railspec diff-gate</InlineCode>.
+              and core domain bindings. Native{" "}
+              <InlineCode>PreToolUse</InlineCode> hooks on Claude Code,
+              Antigravity, Codex CLI, and Cursor auto-load root{" "}
+              <InlineCode>intent.yaml</InlineCode> on matching agent tool calls.
             </p>
           </div>
           <div className="rounded-xl border border-zinc-800/90 bg-zinc-900/40 p-4">
@@ -708,11 +706,10 @@ npx railspec compile --spec ./intent.yaml --format pytest --out ./tests/test_tri
       <section className="space-y-4">
         <DocHeading>2. Connect Your AI Coding Agent</DocHeading>
         <p>
-          Run one setup command to wire MCP tools, rules, and the portable
-          RailSpec skill into your agent. Claude Code and Antigravity also
-          install native <InlineCode>PreToolUse</InlineCode> guardrail hooks.
-          Codex and Cursor rely on MCP, the upstream MCP proxy, and CI{" "}
-          <InlineCode>railspec diff-gate</InlineCode>:
+          Run one setup command to wire MCP tools, native{" "}
+          <InlineCode>PreToolUse</InlineCode> guardrail hooks, rules, and the
+          portable RailSpec skill into your agent. Codex CLI users then run{" "}
+          <InlineCode>/hooks</InlineCode> once to trust the repo-local hook:
         </p>
         <CodeBlock
           id="gs-agents"
@@ -728,10 +725,10 @@ npx railspec setup claude --install /path/to/your/repo
 # Claude Desktop (global claude_desktop_config.json + native MCP App panel)
 npx railspec setup claude-desktop --install
 
-# OpenAI Codex (MCP server + skill; no native PreToolUse file hook)
+# OpenAI Codex (MCP server + PreToolUse hook + skill; trust with /hooks)
 npx railspec setup codex --install /path/to/your/repo
 
-# Grok Build / Cursor (MCP server + rules; no native PreToolUse file hook)
+# Grok Build / Cursor (MCP server + preToolUse hook + rules)
 npx railspec setup grok --install /path/to/your/repo
 npx railspec setup cursor --install /path/to/your/repo`}
         />
@@ -1120,11 +1117,12 @@ function GuardrailsSection({
         <DocHeading>Enforcement by Agent</DocHeading>
         <p>
           Native <InlineCode>PreToolUse</InlineCode> file hooks run on Claude
-          Code and Antigravity. OpenAI Codex and Cursor do not expose native{" "}
-          <InlineCode>PreToolUse</InlineCode> file hooks; they rely on the
-          RailSpec MCP server, the upstream MCP proxy (
+          Code, Antigravity, OpenAI Codex CLI, and Cursor. Codex CLI requires a
+          one-time <InlineCode>/hooks</InlineCode> trust approval. The MCP
+          server, upstream MCP proxy (
           <InlineCode>railspec mcp -- &lt;upstream&gt;</InlineCode>), and CI{" "}
-          <InlineCode>railspec diff-gate</InlineCode>.
+          <InlineCode>railspec diff-gate</InlineCode> remain complementary
+          layers.
         </p>
         <DocTable
           headers={["Agent", "Native PreToolUse hook", "Runtime enforcement"]}
@@ -1141,13 +1139,13 @@ function GuardrailsSection({
             ],
             [
               "OpenAI Codex",
-              "No",
-              "MCP server, upstream MCP proxy, and CI railspec diff-gate",
+              "Yes",
+              "PreToolUse hook for apply_patch and Bash + MCP server",
             ],
             [
               "Grok Build / Cursor",
-              "No",
-              "MCP server, upstream MCP proxy, and CI railspec diff-gate",
+              "Yes",
+              "preToolUse hook for Shell/Write/Edit/Delete + MCP server",
             ],
           ]}
         />
@@ -1222,7 +1220,7 @@ function CliSection({
             [
               <InlineCode>
                 railspec hook [--spec intent.yaml] [--format
-                auto|antigravity|claude|raw] [--mode off|shadow|enforce]
+                auto|antigravity|claude|cursor|codex|raw] [--mode off|shadow|enforce]
               </InlineCode>,
               "PreToolUse stdin/stdout guardrail hook used by agent integrations.",
             ],
@@ -1313,7 +1311,7 @@ function CliSection({
                 railspec setup
                 &lt;antigravity|claude|claude-desktop|codex|cursor|grok&gt;
               </InlineCode>,
-              "Install MCP config, rules, and skills. Native PreToolUse hooks are installed for Claude Code and Antigravity; Codex and Cursor use MCP, the upstream proxy, and CI diff-gate.",
+              "Install MCP config, native PreToolUse hooks, rules, and skills. Codex CLI users trust the repo-local hook once with /hooks.",
             ],
           ]}
         />
@@ -1456,11 +1454,12 @@ function DriftSection({
           <InlineCode>test_*.py</InlineCode>) suites include a{" "}
           <InlineCode>@railspec-generated</InlineCode> provenance header with
           the SHA-256 hash of <InlineCode>assertions[]</InlineCode>.{" "}
-          On Claude Code and Antigravity, native{" "}
-          <InlineCode>PreToolUse</InlineCode> hooks block direct agent edits to
+          Native <InlineCode>PreToolUse</InlineCode> hooks on Claude Code,
+          Antigravity, Codex CLI, and Cursor block direct agent edits to
           generated test files so every test change must go through{" "}
-          <InlineCode>intent.yaml</InlineCode>. On Codex and Cursor,{" "}
-          <InlineCode>railspec diff-gate</InlineCode> rejects those edits in CI.
+          <InlineCode>intent.yaml</InlineCode>.{" "}
+          <InlineCode>railspec diff-gate</InlineCode> still rejects those edits
+          in CI.
         </p>
       </section>
 

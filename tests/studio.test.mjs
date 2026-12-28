@@ -545,6 +545,8 @@ test("all RailSpec ecosystem plugin manifests and staged Antigravity binaries ar
     "integrations/claude-code/hooks/hooks.json",
     "integrations/claude-code/settings.example.json",
     "integrations/cursor/mcp.json",
+    "integrations/cursor/hooks.json",
+    "integrations/codex/hooks.json",
   ];
 
   for (const file of jsonFiles) {
