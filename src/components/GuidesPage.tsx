@@ -443,7 +443,7 @@ function StopAgentsChangingTestsArticle({
           To stop AI coding agents (Claude Code, Cursor, OpenAI Codex, or
           Antigravity) from changing your tests, move test protection out of
           advisory prompt files like <InlineCode>AGENTS.md</InlineCode> and into
-          deterministic tool-call enforcement and CI diff verification. With{" "}
+          tool-call enforcement and CI diff verification. With{" "}
           <strong className="text-white">RailSpec</strong>, you lock edge cases
           in <InlineCode>intent.yaml</InlineCode>, compile them into immutable{" "}
           <InlineCode>@railspec-generated</InlineCode> Vitest or pytest suites
@@ -459,10 +459,10 @@ function StopAgentsChangingTestsArticle({
       {/* Section 1: Why prompt rules fail */}
       <Section title="Why “never edit the tests” in AGENTS.md or CLAUDE.md fails">
         <p className="text-sm leading-relaxed text-zinc-300">
-          Every team hits the same failure mode sooner or later: you give a
-          coding agent a bug fix or feature task, it runs the test suite, hits a
-          red assertion, and—instead of fixing the implementation—quietly rewrites
-          the test so the suite turns green.
+          It&apos;s a common failure mode: you give a coding agent a bug fix or
+          feature task, it runs the test suite, hits a red assertion, and—instead
+          of fixing the implementation—quietly rewrites the test so the suite
+          turns green.
         </p>
         <p className="text-sm leading-relaxed text-zinc-300">
           Adding a line to <InlineCode>AGENTS.md</InlineCode>,{" "}
@@ -526,19 +526,18 @@ function StopAgentsChangingTestsArticle({
             <strong className="text-white">
               5. Bypassing local git hooks
             </strong>{" "}
-            — Running <InlineCode>git commit --no-verify</InlineCode> or{" "}
-            <InlineCode>git push --force</InlineCode> when pre-commit checks
-            fail.
+            — Running <InlineCode>git commit --no-verify</InlineCode> when
+            pre-commit test or lint checks fail.
           </li>
         </ol>
       </Section>
 
       {/* Section 3: The 3-Layer Defense */}
-      <Section title="The 3-layer deterministic defense with RailSpec">
+      <Section title="The 3-layer defense with RailSpec">
         <p className="text-sm leading-relaxed text-zinc-300">
           RailSpec (<InlineCode>Apache-2.0</InlineCode>, Node.js 20+, zero
           external LLM API key required) enforces test integrity outside the
-          model in three deterministic layers:
+          model in three layers:
         </p>
 
         {/* Layer 1 */}
@@ -567,9 +566,8 @@ npx railspec compile --spec ./intent.yaml --format vitest --out ./tests/trial.te
 npx railspec compile --spec ./intent.yaml --format pytest --out ./tests/test_trial.py`}
           />
           <p className="text-sm leading-relaxed text-zinc-300">
-            Every compiled test file starts with a deterministic provenance
-            header containing a SHA-256 digest of your{" "}
-            <InlineCode>assertions[]</InlineCode>:
+            Every compiled test file starts with a provenance header containing
+            a SHA-256 digest of your <InlineCode>assertions[]</InlineCode>:
           </p>
           <CodeBlock
             id="provenance-header"
@@ -592,27 +590,26 @@ npx railspec compile --spec ./intent.yaml --format pytest --out ./tests/test_tri
             <InlineCode>PreToolUse</InlineCode> hooks
           </h3>
           <p className="text-sm leading-relaxed text-zinc-300">
-            Wire RailSpec&apos;s deterministic{" "}
-            <InlineCode>PreToolUse</InlineCode> hook into whichever coding agent
-            you use. It runs locally in pure TypeScript with no LLM or network
-            calls:
+            For agents with native <InlineCode>PreToolUse</InlineCode> hooks
+            (Claude Code and Antigravity), RailSpec installs a local hook that
+            runs in pure TypeScript with no LLM or network calls. OpenAI Codex
+            and Cursor don&apos;t expose pre-execution file hooks the same way,
+            so they install the RailSpec MCP server + skill/rules and rely on{" "}
+            <InlineCode>railspec diff-gate</InlineCode> in CI (Layer 3) to catch
+            test edits:
           </p>
           <CodeBlock
             id="setup-agent"
-            label="Install hook for your coding agent"
+            label="Install hook / MCP integration"
             copiedKey={copiedKey}
             onCopy={onCopy}
-            code={`# Claude Code (per-repo hook + MCP server)
+            code={`# Native PreToolUse hook + MCP server
 npx railspec setup claude --install .
-
-# Cursor / Grok Build (per-repo)
-npx railspec setup cursor --install .
-
-# Antigravity (embedded Studio + PreToolUse hook)
 npx railspec setup antigravity --install ~/.gemini/config/plugins/railspec
 
-# OpenAI Codex
-npx railspec setup codex`}
+# MCP server + skill/rules (enforce test integrity via diff-gate in CI)
+npx railspec setup codex --install .
+npx railspec setup cursor --install .`}
           />
           <p className="text-sm leading-relaxed text-zinc-300">
             Out of the box, <InlineCode>railspec hook</InlineCode> automatically
@@ -652,13 +649,7 @@ npx railspec setup codex`}
     rule: "command !invokes 'git commit --no-verify'"
     tools: ["shell"]
     on_violation: "block_call"
-    reason: "Never bypass pre-commit test and lint hooks."
-
-  - id: "no-force-push"
-    rule: "command !invokes 'git push --force'"
-    tools: ["shell"]
-    on_violation: "block_call"
-    reason: "Force-pushing over branch history is prohibited."`}
+    reason: "Never bypass pre-commit test and lint hooks."`}
           />
           <p className="text-sm leading-relaxed text-zinc-400 text-xs">
             Note: <InlineCode>!invokes</InlineCode> is token-aware—it blocks{" "}
@@ -682,10 +673,10 @@ npx railspec setup codex`}
             <InlineCode>railspec diff-gate</InlineCode>
           </h3>
           <p className="text-sm leading-relaxed text-zinc-300">
-            Local hooks stop the agent mid-turn, and{" "}
+            Local hooks stop the agent mid-turn where supported, and{" "}
             <InlineCode>railspec diff-gate</InlineCode> backs them up in CI by
-            deterministically parsing the unified git diff against your base
-            branch. It fails the build if the PR introduces any of:
+            parsing the unified git diff against your base branch. It fails the
+            build if the PR introduces any of:
           </p>
           <ul className="list-disc pl-5 space-y-1.5 text-sm text-zinc-300">
             <li>
@@ -765,11 +756,11 @@ npx railspec rollback --ref refs/railspec/snapshots/<id>`}
       {/* CTA & Related Docs */}
       <aside className="rounded-2xl border border-indigo-500/30 bg-indigo-950/20 p-6 sm:p-7">
         <h2 className="text-lg font-bold text-white">
-          Lock down your test suite in 60 seconds
+          Try it on your repo
         </h2>
         <p className="mt-2 text-sm leading-relaxed text-zinc-300">
-          Try the deterministic guardrail simulator in your browser with zero
-          install, or dive into the full{" "}
+          Test the guardrail simulator in your browser with zero install, or
+          dive into the full{" "}
           <InlineCode>drift</InlineCode>, <InlineCode>diff-gate</InlineCode>,
           and <InlineCode>guardrails</InlineCode> documentation.
         </p>

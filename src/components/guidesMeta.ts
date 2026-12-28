@@ -54,12 +54,12 @@ export const GUIDES: GuideMeta[] = [
       {
         question: "Can RailSpec also protect handwritten tests I already have?",
         answer:
-          "Yes. Add a file_write invariant in your root intent.yaml such as path !startsWith 'tests/' (or a bounded regex like path !matches '\\\\.test\\\\.ts$') with on_violation: require_approval or block_call. Every agent tool call targeting your test directory will then be blocked or require explicit human approval.",
+          "Yes. Add a file_write invariant in your root intent.yaml such as path !startsWith 'tests/' (or a bounded regex like path !matches '\\\\.test\\\\.ts$') with on_violation: require_approval or block_call. Once the hook is installed, agent tool calls targeting your test directory will be blocked or require explicit human approval.",
       },
       {
         question: "Which AI coding agents does this setup work with?",
         answer:
-          "One intent.yaml works across Claude Code, Cursor, OpenAI Codex, Antigravity, and any MCP-compatible client. RailSpec normalizes tool aliases (Bash, run_command, Edit, write_file, apply_patch) into portable shell and file_write tool scopes, and requires no external LLM API key.",
+          "One intent.yaml works across Claude Code, Antigravity, OpenAI Codex, Cursor, and any MCP-compatible client. Claude Code and Antigravity support native PreToolUse hooks to block test edits before disk mutation, while Codex and Cursor enforce test integrity via railspec diff-gate in CI and the RailSpec MCP server. No external LLM API key is required.",
       },
     ],
   },
