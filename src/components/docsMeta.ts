@@ -38,7 +38,7 @@ export const DOC_SECTIONS: DocSectionMeta[] = [
     title: "Overview & 5-Phase Architecture",
     shortTitle: "Overview",
     summary:
-      "How RailSpec turns plain-English intent and AGENTS.md rules into typed bindings, compiled tests, deterministic guardrails, and continuous CI drift verification.",
+      "How RailSpec turns feature specs and repo-wide rules into typed bindings, compiled tests, deterministic guardrails, and continuous CI drift verification.",
     keywords:
       "architecture phases workflow repo feature intent.yaml agents.md why railspec",
     studioPhase: "p1",

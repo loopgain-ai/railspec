@@ -1,7 +1,7 @@
 {
   "name": "railspec",
   "displayName": "RailSpec",
-  "version": "0.1.5",
+  "version": "0.1.6",
   "description": "RailSpec (intent.yaml IR v0.1): typed NL bindings, edge-case counterexample assertions, Vitest/pytest compilation, deterministic PreToolUse guardrails, interactive Studio, and contract drift verification.",
   "author": {
     "name": "LoopGain Technologies Inc.",

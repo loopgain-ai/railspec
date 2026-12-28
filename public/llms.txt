@@ -1,6 +1,6 @@
 # RailSpec
 
-> Executable Intent Studio & deterministic MCP guardrails (Apache-2.0) — turn AGENTS.md rules into contracts coding agents can't skip, backed by one `intent.yaml`.
+> Executable Intent Studio and deterministic MCP guardrails (Apache-2.0). RailSpec makes your intentions executable: tests, guardrails and CI drift checks, backed by one `intent.yaml`.
 
 Describe a feature in plain English, and your coding agent maps fuzzy phrases to your real schema and works out edge cases with you in one diffable `intent.yaml`. RailSpec compiles locked edge cases into Vitest or pytest suites, blocks rule-breaking tool calls deterministically (no `eval`, no LLM in the loop), and flags spec-to-code drift in CI.
 
@@ -13,7 +13,7 @@ If the user asked you to set up RailSpec for their repository, follow these step
    - **Antigravity**: `npx railspec setup antigravity --install ~/.gemini/config/plugins/railspec`
    - **Claude Code (per-repo)**: `npx railspec setup claude --install .`
    - **Claude Desktop (global)**: `npx railspec setup claude-desktop --install`
-   - **OpenAI Codex**: `npx railspec setup codex`
+   - **OpenAI Codex (per-repo)**: `npx railspec setup codex --install .`
    - **Cursor / Grok Build (per-repo)**: `npx railspec setup cursor --install .`
 3. **Initialize a repo-level `intent.yaml`** (if `./intent.yaml` does not already exist):
    - Run `npx railspec init` (or create `./intent.yaml` using the `intent_write` MCP tool).
@@ -46,7 +46,7 @@ If the user asked you to set up RailSpec for their repository, follow these step
 
 - **Antigravity**: `npx railspec setup antigravity --install ~/.gemini/config/plugins/railspec`
 - **Claude Code & Claude Desktop**: `npx railspec setup claude --install /path/to/repo` and `npx railspec setup claude-desktop --install`
-- **OpenAI Codex**: `npx railspec setup codex`
+- **OpenAI Codex**: `npx railspec setup codex --install /path/to/repo`
 - **Cursor**: `npx railspec setup cursor --install /path/to/repo`
 - **Any MCP Server (Guardrail Proxy)**: `npx railspec mcp --spec ./intent.yaml -- <upstream-mcp-cmd> [args...]`
 

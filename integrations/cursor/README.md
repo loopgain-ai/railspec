@@ -1,7 +1,7 @@
 # RailSpec — Cursor Integration
 
 ## Setup
-Install the MCP config (`npx -y railspec-mcp`) and `.mdc` rule into any Cursor
+Install the MCP config (`npx -y railspec mcp`) and `.mdc` rule into any Cursor
 workspace:
 
 ```bash

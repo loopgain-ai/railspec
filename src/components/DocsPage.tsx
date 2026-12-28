@@ -7,6 +7,7 @@ import {
   type DocSectionMeta,
 } from "./docsMeta";
 import { type GuideSlug } from "./guidesMeta";
+import { useHashScroll } from "../hooks/useHashScroll";
 
 const GITHUB_URL = "https://github.com/loopgain-ai/railspec";
 const NPM_URL = "https://www.npmjs.com/package/railspec";
@@ -29,6 +30,8 @@ export default function DocsPage({
   const [searchQuery, setSearchQuery] = useState("");
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const copyTimerRef = useRef<number | null>(null);
+
+  useHashScroll(section);
 
   const copyText = useCallback(async (key: string, text: string) => {
     try {

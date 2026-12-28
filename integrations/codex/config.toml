@@ -3,6 +3,6 @@
 
 [mcp_servers.railspec]
 command = "npx"
-args = ["-y", "railspec-mcp"]
+args = ["-y", "railspec", "mcp"]
 # Optional: pin a specific spec file instead of auto-discovering ./intent.yaml
 # env = { RAILSPEC_SPEC_PATH = "./intent.yaml" }
