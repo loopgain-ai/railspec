@@ -2259,6 +2259,15 @@ export function LandingPage({
                   a: "No. When installed in Antigravity, Claude Code, Claude Desktop, OpenAI Codex, or Grok Build/Cursor, your host coding agent supplies the reasoning directly via RailSpec's MCP tools. The standalone web Studio also boots immediately in Offline Demo Mode with no API key required.",
                 },
                 {
+                  q: "How do I stop a coding agent from force pushing or running destructive git commands?",
+                  a: "Add a shell invariant to intent.yaml — for example, id: no-force-push, rule: \"command !invokes 'git push --force'\", tools: [\"shell\"], and on_violation: \"block_call\". Where a PreToolUse hook is installed (such as Claude Code or Antigravity), RailSpec blocks the command before it runs. Because !invokes is token-aware, chained commands like \"npm test && git push --force\" are caught while harmless commands like grep \"--force\" are allowed. The same pattern covers git commit --no-verify, git reset --hard, and similar shell commands.",
+                  link: {
+                    href: "/docs/guardrails",
+                    docSection: "guardrails" as DocSectionId,
+                    label: "See the Guardrails DSL reference",
+                  },
+                },
+                {
                   q: "How do RailSpec's deterministic MCP guardrails work?",
                   a: "RailSpec evaluates invariants[] in pure TypeScript with no eval and no LLM in the loop. It supports conditional rules (when), token-aware shell command rules (such as command !invokes 'git push --force' while avoiding false matches on grep or commit messages), bounded regex matching, and portable tool scopes via an MCP server, transparent upstream MCP proxy, or PreToolUse agent hooks.",
                 },
@@ -2319,6 +2328,29 @@ export function LandingPage({
                   </summary>
                   <p className="mt-3 text-sm leading-relaxed text-zinc-400">
                     {item.a}
+                    {"link" in item && item.link && (
+                      <>
+                        {" "}
+                        <a
+                          href={item.link.href}
+                          onClick={(e) => {
+                            if (
+                              !e.metaKey &&
+                              !e.ctrlKey &&
+                              !e.shiftKey &&
+                              !e.altKey &&
+                              e.button === 0
+                            ) {
+                              e.preventDefault();
+                              onOpenDocs(item.link.docSection);
+                            }
+                          }}
+                          className="font-medium text-indigo-400 hover:text-indigo-300 underline underline-offset-2 transition"
+                        >
+                          {item.link.label} →
+                        </a>
+                      </>
+                    )}
                   </p>
                 </details>
               ))}

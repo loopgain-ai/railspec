@@ -593,10 +593,10 @@ npx railspec compile --spec ./intent.yaml --format pytest --out ./tests/test_tri
             For agents with native <InlineCode>PreToolUse</InlineCode> hooks
             (Claude Code and Antigravity), RailSpec installs a local hook that
             runs in pure TypeScript with no LLM or network calls. OpenAI Codex
-            and Cursor don&apos;t expose pre-execution file hooks the same way,
-            so they install the RailSpec MCP server + skill/rules and rely on{" "}
-            <InlineCode>railspec diff-gate</InlineCode> in CI (Layer 3) to catch
-            test edits:
+            and Cursor don&apos;t install a pre-execution file hook that blocks
+            edits before they run, so they install the RailSpec MCP server +
+            skill/rules and rely on <InlineCode>railspec diff-gate</InlineCode>{" "}
+            and <InlineCode>railspec verify</InlineCode> in CI (Layer 3) instead:
           </p>
           <CodeBlock
             id="setup-agent"
@@ -649,7 +649,7 @@ npx railspec setup cursor --install .`}
     rule: "command !invokes 'git commit --no-verify'"
     tools: ["shell"]
     on_violation: "block_call"
-    reason: "Never bypass pre-commit test and lint hooks."`}
+    reason: "Do not bypass pre-commit test and lint hooks."`}
           />
           <p className="text-sm leading-relaxed text-zinc-400 text-xs">
             Note: <InlineCode>!invokes</InlineCode> is token-aware—it blocks{" "}
