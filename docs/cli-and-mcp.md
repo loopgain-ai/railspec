@@ -19,7 +19,7 @@ Requires **Node.js ≥ 20**. Install globally or invoke directly via `npx railsp
 | Command | Description |
 | --- | --- |
 | `railspec guard [--spec intent.yaml] --tool <name> [--payload '<json>']` | Deterministically evaluate a single tool call against `invariants[]` (non-zero exit on violation). |
-| `railspec hook [--spec intent.yaml] [--format auto\|antigravity\|claude\|raw] [--mode off\|shadow\|enforce]` | `PreToolUse` stdin/stdout guardrail hook for AI coding agents. |
+| `railspec hook [--spec intent.yaml] [--format auto\|antigravity\|claude\|cursor\|codex\|raw] [--mode off\|shadow\|enforce]` | `PreToolUse` stdin/stdout guardrail hook for AI coding agents. |
 | `railspec drift [--spec intent.yaml] [--all] [--base <git-ref\|file>] [--strict] [--tests <file>] [--schema <file>] [--fix] [--report [file]]` | Run Tier 1 deterministic drift detection across bindings, schemas, tests, and PR invariant diffs. |
 | `railspec diff-gate [--spec intent.yaml] [--base <git-ref>] [--tests <file>] [--json]` | Inspect unified diffs to reject test tampering (`.skip()`, `@ts-ignore`, `# type: ignore`, entrypoint mocking, weakened invariants). |
 | `railspec verify [--spec intent.yaml] [--scope full_suite\|file_slice] [--tests <file>] [--build-cmd <cmd>] [--test-cmd <cmd>] [--no-checkpoint] [--json]` | Run end-to-end verification (build, tests, `diff-gate`, drift) with optional git shadow checkpoints. |
@@ -42,7 +42,7 @@ Requires **Node.js ≥ 20**. Install globally or invoke directly via `npx railsp
 | Command | Description |
 | --- | --- |
 | `railspec mcp [--spec intent.yaml] [--root <dir>] [--enforce-only] [-- <upstream-mcp-cmd> ...]` | Start the `railspec-mcp` stdio server, or wrap an upstream MCP server as a transparent guardrail proxy. |
-| `railspec setup <antigravity\|claude\|claude-desktop\|codex\|cursor\|grok> [--install <dir>] [--published] [--force]` | Install RailSpec MCP configuration, hooks, rules, and skills for your AI coding agent. |
+| `railspec setup <antigravity\|claude\|claude-desktop\|codex\|cursor\|grok> [--install <dir>] [--published] [--force]` | Install RailSpec MCP configuration, native `PreToolUse` hooks, rules, and skills for your AI coding agent. Codex CLI users must trust the repo-local hook once with `/hooks`. |
 
 ---
 
@@ -90,10 +90,13 @@ npx railspec setup claude --install /path/to/your/repo
 # Claude Desktop (global claude_desktop_config.json + native MCP App panel)
 npx railspec setup claude-desktop --install
 
-# OpenAI Codex (.codex/config.toml + .agents/skills/railspec + AGENTS.md)
+# OpenAI Codex (MCP server + .codex/hooks.json PreToolUse hook + skill)
 npx railspec setup codex --install /path/to/your/repo
+# Then run /hooks in Codex CLI and trust the RailSpec hook.
 
-# Grok Build / Cursor
+# Grok Build / Cursor (MCP server + .cursor/hooks.json preToolUse hook + rules)
 npx railspec setup grok --install /path/to/your/repo
 npx railspec setup cursor --install /path/to/your/repo
 ```
+
+All four coding-agent setups install a native pre-edit hook. Keep the upstream MCP proxy (`npx railspec mcp --spec ./intent.yaml -- <upstream-mcp-cmd>`) and CI `npx railspec diff-gate` as complementary enforcement layers.

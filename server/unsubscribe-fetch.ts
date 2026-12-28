@@ -1,7 +1,7 @@
 import {
   handleUnsubscribeRequest,
   type UnsubscribeConfig,
-} from "../server/unsubscribe";
+} from "./unsubscribe";
 
 const HTML_SECURITY_HEADERS: Record<string, string> = {
   "Content-Type": "text/html; charset=utf-8",
@@ -19,7 +19,7 @@ function readProcessEnv(): Record<string, string | undefined> {
 
 /**
  * Standard Fetch API handler for GET / POST /api/unsubscribe on Cloudflare
- * Pages Functions, Cloudflare Workers, or Vercel Functions.
+ * Pages Functions or Cloudflare Workers.
  */
 export async function handleUnsubscribeFetch(
   request: Request,
@@ -62,16 +62,6 @@ export async function handleUnsubscribeFetch(
   });
 }
 
-// Vercel Functions Web Standard handlers
-export function GET(request: Request): Promise<Response> {
-  return handleUnsubscribeFetch(request);
-}
-
-export function POST(request: Request): Promise<Response> {
-  return handleUnsubscribeFetch(request);
-}
-
-// Cloudflare Workers default export
 export default {
   fetch: handleUnsubscribeFetch,
 };

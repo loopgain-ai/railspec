@@ -1,4 +1,4 @@
-import { handleUnsubscribeFetch } from "../../api/unsubscribe";
+import { handleUnsubscribeFetch } from "../../server/unsubscribe-fetch";
 
 interface PagesContext {
   request: Request;

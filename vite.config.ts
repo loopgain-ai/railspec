@@ -161,7 +161,7 @@ function llmProxyPlugin(
       server.middlewares.use(middleware);
     },
     configurePreviewServer(server) {
-      // Serve flat prerendered dist/<route>.html for clean URLs and 308 trailing-slash URLs (matching Vercel cleanUrls + trailingSlash: false)
+      // Serve flat prerendered dist/<route>.html for clean URLs and 308 trailing-slash URLs
       server.middlewares.use((req, res, next) => {
         if (req.method === "GET" && req.url) {
           const [pathname, query = ""] = req.url.split("?");

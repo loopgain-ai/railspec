@@ -13,5 +13,4 @@ integrations/antigravity/bin
 .dev.vars
 .dev.vars.*
 .wrangler
-.vercel
 .DS_Store

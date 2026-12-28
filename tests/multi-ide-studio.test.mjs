@@ -355,6 +355,15 @@ test("`railspec setup` installs valid absolute-node configs for Cursor, Codex, C
       "utf8"
     );
     assert.ok(cursorRule.includes("intent_open_studio"));
+    const cursorHooks = JSON.parse(
+      readFileSync(join(ws, ".cursor", "hooks.json"), "utf8")
+    );
+    assert.equal(cursorHooks.version, 1);
+    assert.equal(cursorHooks.hooks.preToolUse[0].failClosed, true);
+    assert.match(
+      cursorHooks.hooks.preToolUse[0].command,
+      /hook --format cursor/
+    );
 
     // Codex
     const codexRun = spawnSync(
@@ -370,6 +379,17 @@ test("`railspec setup` installs valid absolute-node configs for Cursor, Codex, C
     assert.ok(codexToml.includes("[mcp_servers.railspec]"));
     assert.ok(codexToml.includes(JSON.stringify(process.execPath)));
     assert.ok(codexToml.includes(JSON.stringify(MCP_SERVER_BIN)));
+    const codexHooks = JSON.parse(
+      readFileSync(join(ws, ".codex", "hooks.json"), "utf8")
+    );
+    assert.equal(
+      codexHooks.hooks.PreToolUse[0].matcher,
+      "apply_patch|Edit|Write|Bash"
+    );
+    assert.match(
+      codexHooks.hooks.PreToolUse[0].hooks[0].command,
+      /hook --format codex/
+    );
 
     // Claude Code
     const claudeRun = spawnSync(

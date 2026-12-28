@@ -1,0 +1,17 @@
+{
+  "description": "RailSpec PreToolUse guardrail hook for OpenAI Codex CLI.",
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "apply_patch|Edit|Write|Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "npx -y railspec hook --format codex",
+            "timeout": 10
+          }
+        ]
+      }
+    ]
+  }
+}

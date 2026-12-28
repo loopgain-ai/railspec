@@ -19,7 +19,6 @@
     "vite.config.ts",
     "vite.mcp-app.config.ts",
     "server/**/*.ts",
-    "api/**/*.ts",
     "functions/**/*.ts",
     "mcp/**/*.ts",
     "cli/**/*.ts"

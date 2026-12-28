@@ -1,4 +1,4 @@
-import { handleFetch } from "../../api/subscribe";
+import { handleFetch } from "../../server/subscribe-fetch";
 
 interface PagesContext {
   request: Request;

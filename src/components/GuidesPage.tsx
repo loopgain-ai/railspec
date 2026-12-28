@@ -590,13 +590,14 @@ npx railspec compile --spec ./intent.yaml --format pytest --out ./tests/test_tri
             <InlineCode>PreToolUse</InlineCode> hooks
           </h3>
           <p className="text-sm leading-relaxed text-zinc-300">
-            For agents with native <InlineCode>PreToolUse</InlineCode> hooks
-            (Claude Code and Antigravity), RailSpec installs a local hook that
-            runs in pure TypeScript with no LLM or network calls. OpenAI Codex
-            and Cursor don&apos;t install a pre-execution file hook that blocks
-            edits before they run, so they install the RailSpec MCP server +
-            skill/rules and rely on <InlineCode>railspec diff-gate</InlineCode>{" "}
-            and <InlineCode>railspec verify</InlineCode> in CI (Layer 3) instead:
+            RailSpec installs a local <InlineCode>PreToolUse</InlineCode> hook
+            for Claude Code, Antigravity, OpenAI Codex CLI, and Cursor. The hook
+            runs in pure TypeScript with no LLM or network calls and blocks
+            direct test edits before they run. Codex CLI users must trust the
+            repo-local hook once with <InlineCode>/hooks</InlineCode>. Keep{" "}
+            <InlineCode>railspec diff-gate</InlineCode> and{" "}
+            <InlineCode>railspec verify</InlineCode> in CI as the merge-gate
+            backstop:
           </p>
           <CodeBlock
             id="setup-agent"
@@ -606,10 +607,9 @@ npx railspec compile --spec ./intent.yaml --format pytest --out ./tests/test_tri
             code={`# Native PreToolUse hook + MCP server
 npx railspec setup claude --install .
 npx railspec setup antigravity --install ~/.gemini/config/plugins/railspec
-
-# MCP server + skill/rules (enforce test integrity via diff-gate in CI)
 npx railspec setup codex --install .
-npx railspec setup cursor --install .`}
+npx railspec setup cursor --install .
+# Codex CLI: run /hooks once and trust the RailSpec PreToolUse hook.`}
           />
           <p className="text-sm leading-relaxed text-zinc-300">
             Out of the box, <InlineCode>railspec hook</InlineCode> automatically

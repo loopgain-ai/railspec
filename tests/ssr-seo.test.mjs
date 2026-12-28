@@ -72,7 +72,7 @@ test("every sitemap URL is prerendered to static HTML with visible text, canonic
       assert.equal(
         existsSync(folderIndex),
         false,
-        `Unexpected folder index.html at ${folderIndex} — flat .html files must be used so Vercel serves no-slash URLs with 200`
+        `Unexpected folder index.html at ${folderIndex} — flat .html files must be used so Cloudflare Pages serves no-slash URLs with 200`
       );
     }
 
@@ -136,10 +136,11 @@ test("homepage static HTML contains crawlable links and synced softwareVersion",
   );
 });
 
-test("vercel.json enables cleanUrls with trailingSlash disabled", () => {
-  const vercel = JSON.parse(readFileSync(path.resolve("vercel.json"), "utf8"));
-  assert.equal(vercel.cleanUrls, true);
-  assert.equal(vercel.trailingSlash, false);
+test("Cloudflare Pages _headers sets security headers for railspec.dev", () => {
+  const headers = readFileSync(path.resolve("public/_headers"), "utf8");
+  assert.match(headers, /Content-Security-Policy/);
+  assert.match(headers, /X-Content-Type-Options:\s*nosniff/);
+  assert.equal(existsSync(path.resolve("vercel.json")), false);
 });
 
 test("flagship guide static HTML has Article, HowTo, FAQPage, and RailSpec defense details", () => {

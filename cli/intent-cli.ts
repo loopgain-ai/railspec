@@ -316,10 +316,19 @@ function recordActiveWorkspaceForPlugin(
 function findSpecInDirectories(dirs: string[]): string | null {
   for (const dir of dirs) {
     if (!dir) continue;
-    const direct = join(dir, "intent.yaml");
-    if (existsSync(direct)) return direct;
-    const yml = join(dir, "intent.yml");
-    if (existsSync(yml)) return yml;
+    let current = resolve(dir);
+    const gitRoot = resolveGitRoot(current);
+    const stopAt = gitRoot ? resolve(gitRoot) : current;
+    while (true) {
+      const direct = join(current, "intent.yaml");
+      if (existsSync(direct)) return direct;
+      const yml = join(current, "intent.yml");
+      if (existsSync(yml)) return yml;
+      if (current === stopAt) break;
+      const parent = dirname(current);
+      if (parent === current) break;
+      current = parent;
+    }
   }
   return null;
 }
@@ -333,10 +342,104 @@ function readStdinSync(): string {
 }
 
 interface NormalizedHookEvent {
-  format: "antigravity" | "claude" | "raw";
+  format: "antigravity" | "claude" | "cursor" | "codex" | "raw";
   tool: string;
   payload: Record<string, unknown>;
   searchDirs: string[];
+}
+
+const APPLY_PATCH_PATH_RE =
+  /^\*\*\* (?:Update File|Add File|Delete File|Move to):\s*(.+?)\s*$/gm;
+
+function extractApplyPatchPaths(patch: string): string[] {
+  const paths: string[] = [];
+  const seen = new Set<string>();
+  for (const match of patch.matchAll(APPLY_PATCH_PATH_RE)) {
+    const filePath = match[1]?.trim();
+    if (!filePath || seen.has(filePath)) continue;
+    seen.add(filePath);
+    paths.push(filePath);
+  }
+  return paths;
+}
+
+function extractApplyPatchContent(patch: string): string {
+  return patch
+    .split(/\r?\n/)
+    .filter((line) => line.startsWith("+") && !line.startsWith("+++"))
+    .map((line) => line.slice(1))
+    .join("\n");
+}
+
+function firstNonEmptyString(
+  obj: Record<string, unknown>,
+  keys: string[]
+): string | undefined {
+  for (const key of keys) {
+    const value = obj[key];
+    if (typeof value === "string" && value.trim()) return value;
+  }
+  return undefined;
+}
+
+function normalizeFileToolPayload(
+  toolInput: Record<string, unknown>
+): Record<string, unknown> {
+  const payload = { ...toolInput };
+  if (!hasNonEmptyString(payload, "path")) {
+    const pathValue = firstNonEmptyString(payload, [
+      "file_path",
+      "filePath",
+      "target_file",
+      "targetFile",
+      "notebook_path",
+    ]);
+    if (pathValue) payload.path = pathValue;
+  }
+  if (!hasNonEmptyString(payload, "content")) {
+    if (typeof payload.contents === "string") {
+      payload.content = payload.contents;
+    } else if (typeof payload.new_string === "string") {
+      payload.content = payload.new_string;
+    } else if (typeof payload.new_source === "string") {
+      payload.content = payload.new_source;
+    } else if (typeof payload.text === "string") {
+      payload.content = payload.text;
+    } else if (Array.isArray(payload.edits)) {
+      const combined = payload.edits
+        .map((edit) =>
+          isPlainRecord(edit) && typeof edit.new_string === "string"
+            ? edit.new_string
+            : ""
+        )
+        .filter(Boolean)
+        .join("\n");
+      if (combined) payload.content = combined;
+    }
+  }
+  return payload;
+}
+
+function collectHookSearchDirs(
+  rawJson: Record<string, unknown>,
+  extra: string[] = []
+): string[] {
+  const dirs: string[] = [];
+  const push = (value: unknown) => {
+    if (typeof value === "string" && value.trim()) dirs.push(value.trim());
+  };
+  push(rawJson.cwd);
+  if (Array.isArray(rawJson.workspace_roots)) {
+    for (const root of rawJson.workspace_roots) push(root);
+  }
+  if (Array.isArray(rawJson.workspacePaths)) {
+    for (const root of rawJson.workspacePaths) push(root);
+  }
+  push(process.env.CURSOR_PROJECT_DIR);
+  push(process.env.CLAUDE_PROJECT_DIR);
+  for (const value of extra) push(value);
+  push(process.cwd());
+  return dirs;
 }
 
 function hasNonEmptyString(
@@ -413,6 +516,67 @@ function normalizeHookInput(
       tool: typeof tc.name === "string" ? tc.name : "unknown",
       payload: args,
       searchDirs: [cwd, ...workspacePaths, process.cwd()],
+    };
+  }
+
+  const hookEventName =
+    typeof rawJson.hook_event_name === "string"
+      ? rawJson.hook_event_name
+      : typeof rawJson.hookEventName === "string"
+        ? rawJson.hookEventName
+        : "";
+  const toolName =
+    typeof rawJson.tool_name === "string" ? rawJson.tool_name : "";
+
+  // Cursor preToolUse shape: { tool_name, tool_input, cwd, hook_event_name: "preToolUse" }
+  if (
+    forcedFormat === "cursor" ||
+    (forcedFormat === "auto" &&
+      (hookEventName === "preToolUse" ||
+        typeof rawJson.cursor_version === "string"))
+  ) {
+    const toolInput: Record<string, unknown> = isPlainRecord(rawJson.tool_input)
+      ? { ...rawJson.tool_input }
+      : {};
+    const payload = normalizeFileToolPayload(toolInput);
+    return {
+      format: "cursor",
+      tool: toolName || "unknown",
+      payload,
+      searchDirs: collectHookSearchDirs(rawJson),
+    };
+  }
+
+  // Codex PreToolUse shape: { tool_name, tool_input, cwd, turn_id }
+  if (
+    forcedFormat === "codex" ||
+    (forcedFormat === "auto" &&
+      (toolName === "apply_patch" || typeof rawJson.turn_id === "string"))
+  ) {
+    const toolInput: Record<string, unknown> = isPlainRecord(rawJson.tool_input)
+      ? { ...rawJson.tool_input }
+      : {};
+    const payload = normalizeFileToolPayload(toolInput);
+    if (toolName === "apply_patch") {
+      const patch =
+        typeof payload.command === "string"
+          ? payload.command
+          : typeof payload.patch === "string"
+            ? payload.patch
+            : "";
+      const paths = extractApplyPatchPaths(patch);
+      payload.paths = paths;
+      if (paths[0]) payload.path = paths[0];
+      const added = extractApplyPatchContent(patch);
+      if (added) payload.content = added;
+      payload.patch = patch;
+      delete payload.command;
+    }
+    return {
+      format: "codex",
+      tool: toolName || "unknown",
+      payload,
+      searchDirs: collectHookSearchDirs(rawJson),
     };
   }
 
@@ -597,7 +761,7 @@ function formatHookDecision(
     };
   }
 
-  if (format === "claude") {
+  if (format === "claude" || format === "codex") {
     if (decision.allowed) {
       return {
         output: {
@@ -609,8 +773,12 @@ function formatHookDecision(
         exitCode: 0,
       };
     }
+    // Codex does not enforce permissionDecision "ask" and continues the tool
+    // call, so require_approval fails closed as deny on Codex.
     const permissionDecision =
-      decision.action === "require_approval" ? "ask" : "deny";
+      format === "codex" || decision.action !== "require_approval"
+        ? "deny"
+        : "ask";
     const prefix =
       decision.action === "halt_and_alert" ? "[HALT & ALERT] " : "";
     return {
@@ -621,7 +789,35 @@ function formatHookDecision(
           permissionDecisionReason: `${prefix}${decision.reason}`,
         },
       },
-      exitCode: 0,
+      exitCode: format === "codex" ? 2 : 0,
+    };
+  }
+
+  if (format === "cursor") {
+    if (decision.allowed) {
+      return {
+        output: { permission: "allow" },
+        exitCode: 0,
+      };
+    }
+    const prefix =
+      decision.action === "halt_and_alert" ? "[HALT & ALERT] " : "";
+    const reason = `${prefix}${decision.reason}`;
+    // Cursor preToolUse does not enforce "ask", so require_approval also denies.
+    // Native Cursor expects permission:deny; hookSpecificOutput covers imported
+    // Claude-shaped readers. Exit 2 is an unambiguous block.
+    return {
+      output: {
+        permission: "deny",
+        user_message: reason,
+        agent_message: reason,
+        hookSpecificOutput: {
+          hookEventName: "PreToolUse",
+          permissionDecision: "deny",
+          permissionDecisionReason: reason,
+        },
+      },
+      exitCode: 2,
     };
   }
 
@@ -650,7 +846,7 @@ Usage:
   railspec verify [--spec intent.yaml] [--scope full_suite|file_slice] [--tests <file>] [--build-cmd <cmd>] [--test-cmd <cmd>] [--session <id>] [--episode <id>] [--new-episode] [--reset-reason <reason>] [--timeout-ms <ms>] [--no-checkpoint] [--loopgain-cmd <cmd>] [--mode off|shadow|enforce] [--scalar-mode deduped_root_sum|raw_sum|tiered_weighted] [--json]
   railspec rollback --ref <refs/railspec/snapshots/...> [--spec intent.yaml] [--json]
   railspec guard [--spec intent.yaml] --tool <name> [--payload '<json>']
-  railspec hook [--spec intent.yaml] [--format auto|antigravity|claude|raw] [--mode off|shadow|enforce] [--loopgain-cmd <cmd>]
+  railspec hook [--spec intent.yaml] [--format auto|antigravity|claude|cursor|codex|raw] [--mode off|shadow|enforce] [--loopgain-cmd <cmd>]
   railspec audit <tail|preview|flush> [--limit 20] [--endpoint https://...]
   railspec waiver <list|revoke <waiver-id>>
   railspec mcp [--spec intent.yaml] [--root <dir>] [--enforce-only] [-- <upstream-mcp-cmd> ...]
@@ -715,6 +911,94 @@ function isPublishedPackageInstall(pkgRoot: string): boolean {
   );
 }
 
+function isRailspecHookCommand(value: unknown): boolean {
+  return (
+    typeof value === "string" &&
+    (value.includes("railspec hook") ||
+      value.includes("intent-cli.mjs") ||
+      /hook --format (cursor|codex|claude)/.test(value))
+  );
+}
+
+function mergeCursorHooksFile(
+  hooksPath: string,
+  hookCommand: string,
+  force: boolean
+) {
+  const existing = readExistingJsonObject(hooksPath, force);
+  const existingHooks =
+    existing.hooks &&
+    typeof existing.hooks === "object" &&
+    !Array.isArray(existing.hooks)
+      ? { ...(existing.hooks as Record<string, unknown>) }
+      : {};
+  const existingPreToolUse = Array.isArray(existingHooks.preToolUse)
+    ? existingHooks.preToolUse.filter((entry) => {
+        if (!isPlainRecord(entry)) return true;
+        return !isRailspecHookCommand(entry.command);
+      })
+    : [];
+  const merged = {
+    ...existing,
+    version: 1,
+    hooks: {
+      ...existingHooks,
+      preToolUse: [
+        ...existingPreToolUse,
+        {
+          command: hookCommand,
+          matcher: "Shell|Write|Edit|MultiEdit|StrReplace|Delete",
+          failClosed: true,
+          timeout: 10,
+        },
+      ],
+    },
+  };
+  writeFileSync(hooksPath, `${JSON.stringify(merged, null, 2)}\n`, "utf8");
+}
+
+function mergeCodexHooksFile(
+  hooksPath: string,
+  hookCommand: string,
+  force: boolean
+) {
+  const existing = readExistingJsonObject(hooksPath, force);
+  const existingHooks =
+    existing.hooks &&
+    typeof existing.hooks === "object" &&
+    !Array.isArray(existing.hooks)
+      ? { ...(existing.hooks as Record<string, unknown>) }
+      : {};
+  const existingPreToolUse = Array.isArray(existingHooks.PreToolUse)
+    ? existingHooks.PreToolUse.filter((entry) => {
+        if (!isPlainRecord(entry) || !Array.isArray(entry.hooks)) return true;
+        return !entry.hooks.some(
+          (hook) => isPlainRecord(hook) && isRailspecHookCommand(hook.command)
+        );
+      })
+    : [];
+  const merged = {
+    ...existing,
+    hooks: {
+      ...existingHooks,
+      PreToolUse: [
+        ...existingPreToolUse,
+        {
+          matcher: "apply_patch|Edit|Write|Bash",
+          hooks: [
+            {
+              type: "command",
+              command: hookCommand,
+              timeout: 10,
+            },
+          ],
+        },
+      ],
+    },
+  };
+  writeFileSync(hooksPath, `${JSON.stringify(merged, null, 2)}\n`, "utf8");
+}
+
 function runSetup(
   ecosystem: string,
   installTarget?: string | boolean,
@@ -732,6 +1016,12 @@ function runSetup(
   const claudeHookCommand = usePublishedNpm
     ? `"${npxBin}" -y railspec hook --format claude`
     : `"${nodeBin}" "${cliBin}" hook --format claude`;
+  const cursorHookCommand = usePublishedNpm
+    ? `"${npxBin}" -y railspec hook --format cursor`
+    : `"${nodeBin}" "${cliBin}" hook --format cursor`;
+  const codexHookCommand = usePublishedNpm
+    ? `"${npxBin}" -y railspec hook --format codex`
+    : `"${nodeBin}" "${cliBin}" hook --format codex`;
   const installDir = typeof installTarget === "string" ? installTarget : undefined;
 
   switch (ecosystem) {
@@ -909,18 +1199,21 @@ function runSetup(
           }
         }
         writeFileSync(configPath, nextToml, "utf8");
+        const hooksPath = join(codexDir, "hooks.json");
+        mergeCodexHooksFile(hooksPath, codexHookCommand, force);
         const skillsDest = join(dest, ".agents", "skills", "railspec");
         const skillsSrc = join(pkgRoot, ".agents", "skills", "railspec");
         if (resolve(skillsSrc) !== resolve(skillsDest) && existsSync(skillsSrc)) {
           cpSync(skillsSrc, skillsDest, { recursive: true });
         }
         console.log(
-          `Installed RailSpec for Codex (MCP config in ${configPath}, skill in ${skillsDest})`
+          `Installed RailSpec for Codex (MCP config in ${configPath}, PreToolUse hook in ${hooksPath}, skill in ${skillsDest}). Review and trust the hook once with /hooks in Codex CLI.`
         );
       } else {
         console.log(`RailSpec OpenAI Codex Setup:
-  1. Quick repo install (writes .codex/config.toml + .agents/skills/railspec):
+  1. Quick repo install (writes .codex/config.toml, .codex/hooks.json, + .agents/skills/railspec):
      npx railspec setup codex --install /path/to/your/repo
+     Then run /hooks in Codex CLI and trust the RailSpec PreToolUse hook.
 
   2. Or add to ~/.codex/config.toml (see integrations/codex/config.toml):
 
@@ -988,17 +1281,22 @@ function runSetup(
           join(pkgRoot, "integrations", "cursor", "rules", "railspec.mdc"),
           join(dest, ".cursor", "rules", "railspec.mdc")
         );
+        mergeCursorHooksFile(
+          join(dest, ".cursor", "hooks.json"),
+          cursorHookCommand,
+          force
+        );
         const skillsDest = join(dest, ".agents", "skills", "railspec");
         const skillsSrc = join(pkgRoot, ".agents", "skills", "railspec");
         if (resolve(skillsSrc) !== resolve(skillsDest) && existsSync(skillsSrc)) {
           cpSync(skillsSrc, skillsDest, { recursive: true });
         }
         console.log(
-          `Installed RailSpec for Grok Build/Cursor (TUI config in ${grokConfigPath}, IDE config + rule in ${dest}/.cursor)`
+          `Installed RailSpec for Grok Build/Cursor (TUI config in ${grokConfigPath}, IDE config + rule + PreToolUse hook in ${dest}/.cursor)`
         );
       } else {
         console.log(`RailSpec Grok Build/Cursor Setup:
-  1. Quick repo install (writes native .grok/config.toml for Grok Build TUI + .cursor/mcp.json & rules for desktop IDE):
+  1. Quick repo install (writes native .grok/config.toml for Grok Build TUI + .cursor/mcp.json, rules, and preToolUse hook for desktop IDE):
      npx railspec setup grok --install /path/to/your/repo
 
   2. Or add directly to ~/.grok/config.toml:
@@ -1948,8 +2246,16 @@ async function main() {
         const { flags } = parseFlags(rest);
         const forcedFormat =
           typeof flags.format === "string" ? flags.format : "auto";
-        const effectiveErrorFormat: "antigravity" | "claude" | "raw" =
-          forcedFormat === "antigravity" || forcedFormat === "claude"
+        const effectiveErrorFormat:
+          | "antigravity"
+          | "claude"
+          | "cursor"
+          | "codex"
+          | "raw" =
+          forcedFormat === "antigravity" ||
+          forcedFormat === "claude" ||
+          forcedFormat === "cursor" ||
+          forcedFormat === "codex"
             ? forcedFormat
             : "raw";
         const stdin = readStdinSync().trim();
@@ -1976,11 +2282,14 @@ async function main() {
           }
         }
 
-        const workspacePaths = Array.isArray(rawJson.workspacePaths)
-          ? rawJson.workspacePaths.filter(
-              (p): p is string => typeof p === "string" && p.trim().length > 0
-            )
-          : [];
+        const workspacePaths = [
+          ...(Array.isArray(rawJson.workspacePaths) ? rawJson.workspacePaths : []),
+          ...(Array.isArray(rawJson.workspace_roots)
+            ? rawJson.workspace_roots
+            : []),
+        ].filter(
+          (p): p is string => typeof p === "string" && p.trim().length > 0
+        );
         const rawCwd =
           typeof rawJson.cwd === "string" && rawJson.cwd.trim().length > 0
             ? rawJson.cwd.trim()
@@ -2321,26 +2630,49 @@ async function main() {
         const t0 = performance.now();
         let decision: GuardrailDecision | null = null;
 
+        const touchedPaths = Array.isArray(event.payload.paths)
+          ? event.payload.paths.filter(
+              (p): p is string => typeof p === "string" && p.trim().length > 0
+            )
+          : typeof event.payload.path === "string" &&
+              event.payload.path.trim().length > 0
+            ? [event.payload.path.trim()]
+            : [];
+
+        if (
+          event.tool === "apply_patch" &&
+          touchedPaths.length === 0
+        ) {
+          decision = {
+            allowed: false,
+            action: "block_call",
+            reason:
+              "Fail-closed: apply_patch payload did not include any parseable file paths.",
+          };
+        }
+
         // Fast-path Anti-Reward-Hacking Diff Gate check in PreToolUse:
         // Block direct writes/edits to @railspec-generated assertion test files before disk mutation.
         if (
+          !decision &&
           normalizeToolCategory(event.tool) === "file_write" &&
-          typeof event.payload.path === "string" &&
-          event.payload.path.trim().length > 0
+          touchedPaths.length > 0
         ) {
           const baseDir =
             event.searchDirs.find((d) => d && d.trim().length > 0) ||
             process.cwd();
-          const targetPath = resolve(baseDir, event.payload.path.trim());
-          if (existsSync(targetPath)) {
+          for (const touchedPath of touchedPaths) {
+            const targetPath = resolve(baseDir, touchedPath);
+            if (!existsSync(targetPath)) continue;
             try {
               const existingText = readFileSync(targetPath, "utf8");
               if (isRailspecGeneratedTest(existingText)) {
                 decision = {
                   allowed: false,
                   action: "block_call",
-                  reason: `Locked RailSpec generated test (${event.payload.path}): @railspec-generated assertion files are immutable. Update intent.yaml and re-run \`railspec compile\` instead.`,
+                  reason: `Locked RailSpec generated test (${touchedPath}): @railspec-generated assertion files are immutable. Update intent.yaml and re-run \`railspec compile\` instead.`,
                 };
+                break;
               }
             } catch {
               // Fall through to standard guardrail evaluation if file cannot be read
@@ -2350,10 +2682,24 @@ async function main() {
 
         if (!decision) {
           const engine = new GuardrailEngine(graph.invariants);
-          decision = engine.evaluate({
-            tool: event.tool,
-            payload: event.payload,
-          });
+          if (touchedPaths.length > 1) {
+            for (const touchedPath of touchedPaths) {
+              const pathDecision = engine.evaluate({
+                tool: event.tool,
+                payload: { ...event.payload, path: touchedPath },
+              });
+              if (!pathDecision.allowed) {
+                decision = pathDecision;
+                break;
+              }
+            }
+          }
+          if (!decision) {
+            decision = engine.evaluate({
+              tool: event.tool,
+              payload: event.payload,
+            });
+          }
         }
         try {
           recordLocalAuditEvent({
