@@ -42,7 +42,7 @@ Requires **Node.js ≥ 20**. Install globally or invoke directly via `npx railsp
 | Command | Description |
 | --- | --- |
 | `railspec mcp [--spec intent.yaml] [--root <dir>] [--enforce-only] [-- <upstream-mcp-cmd> ...]` | Start the `railspec-mcp` stdio server, or wrap an upstream MCP server as a transparent guardrail proxy. |
-| `railspec setup <antigravity\|claude\|claude-desktop\|codex\|cursor\|grok> [--install <dir>] [--published] [--force]` | Install RailSpec MCP configuration, hooks, rules, and skills for your AI coding agent. |
+| `railspec setup <antigravity\|claude\|claude-desktop\|codex\|cursor\|grok> [--install <dir>] [--published] [--force]` | Install RailSpec MCP configuration, rules, and skills for your AI coding agent. Native `PreToolUse` hooks are installed for Claude Code and Antigravity. Codex and Cursor receive MCP + skill/rules and rely on the upstream MCP proxy and CI `railspec diff-gate`. |
 
 ---
 
@@ -90,10 +90,12 @@ npx railspec setup claude --install /path/to/your/repo
 # Claude Desktop (global claude_desktop_config.json + native MCP App panel)
 npx railspec setup claude-desktop --install
 
-# OpenAI Codex (.codex/config.toml + .agents/skills/railspec + AGENTS.md)
+# OpenAI Codex (MCP server + skill; no native PreToolUse file hook)
 npx railspec setup codex --install /path/to/your/repo
 
-# Grok Build / Cursor
+# Grok Build / Cursor (MCP server + rules; no native PreToolUse file hook)
 npx railspec setup grok --install /path/to/your/repo
 npx railspec setup cursor --install /path/to/your/repo
 ```
+
+Codex and Cursor do not expose native `PreToolUse` file hooks. After setup, enforce `intent.yaml` invariants through the RailSpec MCP server, wrap other MCP servers with `npx railspec mcp --spec ./intent.yaml -- <upstream-mcp-cmd>`, and run `npx railspec diff-gate` in CI. Claude Code and Antigravity additionally install a local `PreToolUse` hook via `railspec setup claude` / `railspec setup antigravity`.

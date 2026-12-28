@@ -38,7 +38,7 @@ If the user asked you to set up RailSpec for their repository, follow these step
 
 1. **Typed NL Linter (`intent` + `bindings[]`)**: Highlights ambiguous words (e.g., "active users", "almost over") and binds them to real workspace schemas (`db.users.trial_ends_at`, `file#symbol`, tool names).
 2. **Counterexample Engine (`assertions[]`)**: Probes edge cases before implementation and compiles them to runnable Vitest (`.test.ts`) or pytest (`test_*.py`) suites.
-3. **Deterministic Guardrail Runtime (`invariants[]`)**: Enforces hard rules in pure TypeScript — including conditional rules (`when: "env == 'prod'"`), token-aware shell command rules (`command !invokes 'git push --force'` while avoiding false matches on `grep`/`echo`), bounded regex (`!matches`), and portable tool scopes (`tools: ["shell"]`, `["file_write"]`) — via MCP server, transparent upstream MCP proxy, or `PreToolUse` hooks.
+3. **Deterministic Guardrail Runtime (`invariants[]`)**: Enforces hard rules in pure TypeScript — including conditional rules (`when: "env == 'prod'"`), token-aware shell command rules (`command !invokes 'git push --force'` while avoiding false matches on `grep`/`echo`), bounded regex (`!matches`), and portable tool scopes (`tools: ["shell"]`, `["file_write"]`) — via MCP server, transparent upstream MCP proxy, or native `PreToolUse` hooks on Claude Code and Antigravity. OpenAI Codex and Cursor do not expose native `PreToolUse` file hooks; they rely on MCP, the upstream proxy (`railspec mcp -- <upstream>`), and CI `railspec diff-gate`.
 4. **Bidirectional Spatial Canvas (`layout.nodes[]`)**: Visual node graph synced bidirectionally with `intent.yaml`, highlighting drifted bindings or failing invariants.
 5. **Continuous Contract Drift Verification (`railspec drift` / `intent_check_drift`)**: Detects stale offsets, renamed schema fields, unparseable invariants, and missing tests in CI or via MCP, with structural auto-fix.
 
@@ -46,8 +46,8 @@ If the user asked you to set up RailSpec for their repository, follow these step
 
 - **Antigravity**: `npx railspec setup antigravity --install ~/.gemini/config/plugins/railspec`
 - **Claude Code & Claude Desktop**: `npx railspec setup claude --install /path/to/repo` and `npx railspec setup claude-desktop --install`
-- **OpenAI Codex**: `npx railspec setup codex --install /path/to/repo`
-- **Cursor**: `npx railspec setup cursor --install /path/to/repo`
+- **OpenAI Codex** (MCP + skill; no native `PreToolUse` file hook): `npx railspec setup codex --install /path/to/repo`
+- **Cursor** (MCP + rules; no native `PreToolUse` file hook): `npx railspec setup cursor --install /path/to/repo`
 - **Any MCP Server (Guardrail Proxy)**: `npx railspec mcp --spec ./intent.yaml -- <upstream-mcp-cmd> [args...]`
 
 ## CLI Quick Reference (Node.js >= 20)

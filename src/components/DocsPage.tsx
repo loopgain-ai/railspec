@@ -585,9 +585,12 @@ function OverviewSection({
             <p className="mt-2 text-xs text-zinc-400">
               Holds ongoing safety guardrails (blocking force pushes,{" "}
               <InlineCode>.env</InlineCode> edits, destructive shell commands)
-              and core domain bindings. <InlineCode>PreToolUse</InlineCode>{" "}
-              hooks auto-load root <InlineCode>intent.yaml</InlineCode> on every
-              agent tool call.
+              and core domain bindings. Claude Code and Antigravity{" "}
+              <InlineCode>PreToolUse</InlineCode> hooks auto-load root{" "}
+              <InlineCode>intent.yaml</InlineCode> on every agent tool call.
+              Codex and Cursor enforce the same root spec through MCP, the
+              upstream MCP proxy, and CI{" "}
+              <InlineCode>railspec diff-gate</InlineCode>.
             </p>
           </div>
           <div className="rounded-xl border border-zinc-800/90 bg-zinc-900/40 p-4">
@@ -705,9 +708,11 @@ npx railspec compile --spec ./intent.yaml --format pytest --out ./tests/test_tri
       <section className="space-y-4">
         <DocHeading>2. Connect Your AI Coding Agent</DocHeading>
         <p>
-          Run one setup command to wire MCP tools, <InlineCode>PreToolUse</InlineCode>{" "}
-          guardrail hooks, rules, and the portable RailSpec skill into your
-          agent:
+          Run one setup command to wire MCP tools, rules, and the portable
+          RailSpec skill into your agent. Claude Code and Antigravity also
+          install native <InlineCode>PreToolUse</InlineCode> guardrail hooks.
+          Codex and Cursor rely on MCP, the upstream MCP proxy, and CI{" "}
+          <InlineCode>railspec diff-gate</InlineCode>:
         </p>
         <CodeBlock
           id="gs-agents"
@@ -723,10 +728,10 @@ npx railspec setup claude --install /path/to/your/repo
 # Claude Desktop (global claude_desktop_config.json + native MCP App panel)
 npx railspec setup claude-desktop --install
 
-# OpenAI Codex (.codex/config.toml + .agents/skills/railspec + AGENTS.md)
+# OpenAI Codex (MCP server + skill; no native PreToolUse file hook)
 npx railspec setup codex --install /path/to/your/repo
 
-# Grok Build / Cursor
+# Grok Build / Cursor (MCP server + rules; no native PreToolUse file hook)
 npx railspec setup grok --install /path/to/your/repo
 npx railspec setup cursor --install /path/to/your/repo`}
         />
@@ -1110,6 +1115,43 @@ function GuardrailsSection({
           </button>
         </div>
       </section>
+
+      <section className="space-y-4">
+        <DocHeading>Enforcement by Agent</DocHeading>
+        <p>
+          Native <InlineCode>PreToolUse</InlineCode> file hooks run on Claude
+          Code and Antigravity. OpenAI Codex and Cursor do not expose native{" "}
+          <InlineCode>PreToolUse</InlineCode> file hooks; they rely on the
+          RailSpec MCP server, the upstream MCP proxy (
+          <InlineCode>railspec mcp -- &lt;upstream&gt;</InlineCode>), and CI{" "}
+          <InlineCode>railspec diff-gate</InlineCode>.
+        </p>
+        <DocTable
+          headers={["Agent", "Native PreToolUse hook", "Runtime enforcement"]}
+          rows={[
+            [
+              "Antigravity",
+              "Yes",
+              "PreToolUse hook + MCP server",
+            ],
+            [
+              "Claude Code",
+              "Yes",
+              "PreToolUse hook + MCP server",
+            ],
+            [
+              "OpenAI Codex",
+              "No",
+              "MCP server, upstream MCP proxy, and CI railspec diff-gate",
+            ],
+            [
+              "Grok Build / Cursor",
+              "No",
+              "MCP server, upstream MCP proxy, and CI railspec diff-gate",
+            ],
+          ]}
+        />
+      </section>
     </>
   );
 }
@@ -1271,7 +1313,7 @@ function CliSection({
                 railspec setup
                 &lt;antigravity|claude|claude-desktop|codex|cursor|grok&gt;
               </InlineCode>,
-              "Install MCP config, PreToolUse hooks, rules, and skills for your agent.",
+              "Install MCP config, rules, and skills. Native PreToolUse hooks are installed for Claude Code and Antigravity; Codex and Cursor use MCP, the upstream proxy, and CI diff-gate.",
             ],
           ]}
         />
@@ -1414,9 +1456,11 @@ function DriftSection({
           <InlineCode>test_*.py</InlineCode>) suites include a{" "}
           <InlineCode>@railspec-generated</InlineCode> provenance header with
           the SHA-256 hash of <InlineCode>assertions[]</InlineCode>.{" "}
+          On Claude Code and Antigravity, native{" "}
           <InlineCode>PreToolUse</InlineCode> hooks block direct agent edits to
           generated test files so every test change must go through{" "}
-          <InlineCode>intent.yaml</InlineCode>.
+          <InlineCode>intent.yaml</InlineCode>. On Codex and Cursor,{" "}
+          <InlineCode>railspec diff-gate</InlineCode> rejects those edits in CI.
         </p>
       </section>
 

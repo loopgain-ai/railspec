@@ -14,7 +14,7 @@ npx railspec compile --spec ./intent.yaml --format pytest --out ./tests/test_tri
 ```
 
 * **Vitest (`.test.ts`) & pytest (`test_*.py`):** Every locked Phase 2 `assertions[]` entry becomes a runnable test case. When `intent.entrypoint` (`module` + `function`) is set, RailSpec generates zero-edit imports automatically.
-* **Provenance Header (`@railspec-generated`):** Compiled test files embed a deterministic SHA-256 hash of `assertions[]` in their header. `PreToolUse` hooks block direct agent edits to generated test files, forcing changes to go through `intent.yaml` and `railspec compile`.
+* **Provenance Header (`@railspec-generated`):** Compiled test files embed a deterministic SHA-256 hash of `assertions[]` in their header. On Claude Code and Antigravity, native `PreToolUse` hooks block direct agent edits to generated test files, forcing changes to go through `intent.yaml` and `railspec compile`. On Codex and Cursor, `railspec diff-gate` is the CI check that rejects those edits.
 * **Agent Markdown (`.spec.md`):** Generates a clean, unambiguous specification document including `schema_context`, typed bindings, edge-case table, and runtime invariants.
 
 ---

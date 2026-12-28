@@ -84,8 +84,17 @@ When multiple invariants fail on the same tool call, RailSpec returns **all** vi
 
 ## Enforcement Modes
 
-RailSpec enforces `invariants[]` in three complementary ways:
+RailSpec enforces `invariants[]` in complementary ways. Native `PreToolUse` file hooks are available on Claude Code and Antigravity. OpenAI Codex and Cursor do not expose native `PreToolUse` file hooks; they rely on MCP, the upstream MCP proxy (`railspec mcp -- <upstream>`), and CI `railspec diff-gate`.
 
-1. **`PreToolUse` Agent Hooks (`railspec hook`):** Automatically wired by `railspec setup <agent>`. Runs locally on every shell/file/MCP tool call with no LLM or network call. Also blocks direct edits to `@railspec-generated` test files.
-2. **Transparent Upstream MCP Proxy (`railspec mcp -- <upstream-cmd>`):** Wraps *any* stdio MCP server (Postgres, Stripe, GitHub, Slack, etc.) and intercepts every `tools/call` before forwarding upstream.
-3. **Standalone CLI / SDK (`railspec guard` / `GuardrailEngine`):** Test payloads in CI or embed `new GuardrailEngine(graph.invariants).evaluate({ tool, payload })` directly in your own TypeScript runtime.
+| Agent | Native `PreToolUse` file hook | What `railspec setup` installs | Runtime enforcement |
+| --- | --- | --- | --- |
+| **Antigravity** | Yes | MCP App Studio, `PreToolUse` hook, rules, and skill | Local `PreToolUse` hook on every shell/file/MCP tool call |
+| **Claude Code** | Yes | MCP server, `PreToolUse` hook, `/railspec`, and skill | Local `PreToolUse` hook on every shell/file/MCP tool call |
+| **OpenAI Codex** | No | `.codex/config.toml` MCP server + `.agents/skills/railspec/` | MCP tools, upstream MCP proxy, and CI `railspec diff-gate` / `railspec verify` |
+| **Grok Build / Cursor** | No | `.grok/config.toml`, `.cursor/mcp.json`, and `.cursor/rules/railspec.mdc` | MCP tools, upstream MCP proxy, and CI `railspec diff-gate` / `railspec verify` |
+
+1. **`PreToolUse` Agent Hooks (`railspec hook`):** Wired by `railspec setup claude` and `railspec setup antigravity`. Runs locally on every shell/file/MCP tool call with no LLM or network call. Also blocks direct edits to `@railspec-generated` test files.
+2. **RailSpec MCP Server (`railspec mcp`):** Installed by every `railspec setup <agent>` target, including Codex and Cursor. Agents can evaluate tool calls with `guardrail_evaluate_tool_call` before acting.
+3. **Transparent Upstream MCP Proxy (`railspec mcp -- <upstream-cmd>`):** Wraps *any* stdio MCP server (Postgres, Stripe, GitHub, Slack, etc.) and intercepts every `tools/call` before forwarding upstream. This is the call-time enforcement path for Codex and Cursor when they talk to other MCP servers.
+4. **CI `diff-gate` (`railspec diff-gate` / `railspec verify`):** Inspects git diffs to reject test tampering, `.skip()`, `@ts-ignore`, entrypoint mocking, and weakened `intent.yaml` invariants. Codex and Cursor rely on this CI gate because they do not install a pre-execution file hook.
+5. **Standalone CLI / SDK (`railspec guard` / `GuardrailEngine`):** Test payloads in CI or embed `new GuardrailEngine(graph.invariants).evaluate({ tool, payload })` directly in your own TypeScript runtime.
